@@ -147,6 +147,21 @@ async function openWeb(call, app, guard, signal, web) {
 const swipeFields = ["x1", "y1", "x2", "y2", "duration_ms"];
 const pixel = (n, size) => Math.min(size - 1, Math.floor((n * size) / 1000));
 
+// Give the model the visible content bounds in the same units it sends.
+// The keyboard and the browser toolbar can resize the viewport.
+function swipeBounds(viewport) {
+  if (!Array.isArray(viewport) || viewport.length !== 4) return;
+  const [x, y, width, height] = viewport;
+  const low = (p, size) => Math.ceil((p * 1000) / size);
+  const high = (p, size) => (p >= size ? 1000 : low(p, size) - 1);
+  return [
+    low(x, 800),
+    Math.max(55, low(y, 1280)),
+    high(x + width, 800),
+    Math.min(933, high(y + height, 1280)),
+  ];
+}
+
 // The whole straight path must stay in the browser and outside system controls.
 function swipePixels(step) {
   const { x1, y1, x2, y2, duration_ms } = step;
@@ -239,6 +254,7 @@ module.exports = {
   publicURL,
   active,
   pixel,
+  swipeBounds,
   swipeFields,
   swipePixels,
 };

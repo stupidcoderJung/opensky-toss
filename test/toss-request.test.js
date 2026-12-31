@@ -241,6 +241,7 @@ test("the tablet accepts one finger swipe, then shows a fresh frame", async () =
   const inBrowser = (run) => async (...args) => {
     const result = await run(...args);
     result.screen.app = "internet";
+    result.screen.viewport = [0, 84, 800, 920];
     return result;
   };
   const { options, calls, network } = fixture(reply(tool(step)), done());
@@ -250,6 +251,8 @@ test("the tablet accepts one finger swipe, then shows a fresh frame", async () =
     ["screenshot", "swipe", "screenshot"],
   );
   assert.deepEqual(calls[1].steps, [step]);
+  const first = JSON.parse(network[0].body);
+  assert.match(JSON.stringify(first.input), /swipe_bounds.*\[0,66,1000,784\]/);
   assert.match(network[1].body, /shot2/);
   const { validate, tool: original } = require("../app/commands");
   assert.throws(() => validate([step]));

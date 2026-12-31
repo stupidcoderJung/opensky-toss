@@ -6,7 +6,12 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { OpenAI } = require("./openai");
 const { desktopRules, sharedManner } = require("./realtime");
 const { defaults } = require("./providers");
-const { publicURL, swipeFields, swipePixels } = require("./toss-web");
+const {
+  publicURL,
+  swipeBounds,
+  swipeFields,
+  swipePixels,
+} = require("./toss-web");
 const { openSkills } = require("./toss-skills");
 const { nativeApps } = require("./toss-desktop");
 
@@ -37,7 +42,7 @@ const instructions = (skills) =>
     "O-Hana Linux, an 800×1280 portrait touchscreen",
     `For desktop only, use exactly ONE step in steps. click taps x,y on the full image. Prefer click_control for a named native control. Never touch your own status bar, flower or the system strip.
 Open one of ${targets.join(", ")} or give open a complete public HTTPS URL. For a web task, go directly to the appropriate public page, including a site search URL when useful. Use the user's request for search terms. Never invent a content ID or put screen text or private data into a URL. From an app, open home before switching apps. Settings, files and system are view only.
-In the browser, type replaces the focused search/text field. press enter submits a search, escape hides the keyboard. Use swipe only within the browser content. Give integer finger start x1,y1 and end x2,y2 on the full image, at least 32 px apart on the 800×1280 display, and duration_ms from 100 to 1200. To see content farther down, move your finger upward, for example from (500,750) to (500,300) in 400 ms. Check the new screen before acting again. Use wait when the screen is still loading.
+In the browser, type replaces the focused search/text field. press enter submits a search, escape hides the keyboard. Use swipe only inside the browser content. Choose the visible region to move. Keep integer finger start x1,y1 and end x2,y2 inside swipe_bounds [left,top,right,bottom] on the normalized full image. Move at least 32 px on the 800×1280 display over duration_ms from 100 to 1200. Move your finger up to see content below or left to see content to the right. Check the new screen before acting again. Use wait when the screen is still loading.
 Continue until the original request is satisfied or a concrete obstacle prevents it. A search result is an intermediate step when asked to open or play something. Choose a suitable visible non-ad result yourself and click it. Prefer regular videos over short clips unless requested. A preview or an ad does not establish playback. Check the latest screen and playback observation. If the selected video is paused, tap its play control. Leave it playing. Answer briefly in Korean.`,
     "Stop and explain before payment, deletion, running commands, sending, publishing, moving files or granting consent. Use effect none only for permitted desktop actions. Never sign in, submit a form other than search, or change accounts or permissions.",
     skills ? "desktop or an O-Hana device tool" : "desktop",
@@ -269,6 +274,8 @@ async function submit({
           JSON.stringify({
             app: s.app,
             controls,
+            swipe_bounds:
+              s.app === "internet" ? swipeBounds(s.viewport) : undefined,
             playback:
               s.app === "internet" ? (view.playback ?? null) : undefined,
             keyboard: s.keyboard?.surface,
