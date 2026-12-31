@@ -4932,6 +4932,7 @@ else
         const desktopServer = require("./toss-desktop").start();
         if (desktopServer) app.once("will-quit", () => desktopServer.close());
         flowerIdle = require("./toss-voice").start({
+          desktop: desktopServer?.run,
           configured: () => !!flowerKey,
           key: () => flowerKey,
           settings: () => setup.open("key"),

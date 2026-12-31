@@ -191,3 +191,10 @@ test("screen captures reject diagnostic images and mismatched revisions", async 
     assert.equal(g.revision, screen.revision);
   }
 });
+
+test("the first observation cannot adopt a newer input flow", async () => {
+  const { run, effects } = fixture();
+  const result = await run(request("observe"), undefined, "shell:2");
+  assert.equal(result.reason, "screen_unavailable");
+  assert.equal(effects.length, 0);
+});

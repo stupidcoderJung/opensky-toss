@@ -105,7 +105,7 @@ class Listener {
   }
 }
 
-function start({ configured, key, settings, quit }) {
+function start({ configured, key, settings, quit, desktop }) {
   let server, listener, client;
   const send = (s) => process.stdout.write("ohana:" + s + "\n");
   const idle = () => send(configured() ? "paused" : "unconfigured");
@@ -140,14 +140,16 @@ function start({ configured, key, settings, quit }) {
       } else send("disconnected");
     });
   }
+  const request = require("./toss-request").requests({ run: desktop, key, emit: send });
   const lines = createInterface({ input: process.stdin });
   lines.on("line", (command) => {
-    if (command === "settings") { stop(); settings(); }
+    if (command.startsWith("submit ") || command.startsWith("cancel ")) request(command);
+    else if (command === "settings") { request("stop"); stop(); settings(); }
     else if (command === "enable") enable();
     else if (command === "pause") { stop(); idle(); }
     else if (["follow","reset"].includes(command)) listener?.reply(command);
   });
-  lines.on("close", () => { stop(); quit(); });
+  lines.on("close", () => { request("stop"); stop(); quit(); });
   idle();
   return idle;
 }

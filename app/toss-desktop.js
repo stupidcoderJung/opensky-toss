@@ -136,7 +136,7 @@ function desktop(epoch, call) {
     };
     return { view, screen: { ...s, controls } };
   }
-  return async (request, signal) => {
+  return async (request, signal, initialFlow) => {
     if (!valid(request)) return failure("invalid_request");
     const [step] = request.steps;
     const { action } = step;
@@ -153,7 +153,7 @@ function desktop(epoch, call) {
     let id;
     try {
       signal?.throwIfAborted();
-      const current = await read(reading ? undefined : previous.flow);
+      const current = await read(reading ? initialFlow : previous.flow);
       if (!current) return failure("screen_unavailable");
       const { s, flow } = current;
       const revision = s.revision;
@@ -242,6 +242,8 @@ function start(env = process.env) {
   const { local, listen } = require("./toss-desktop-ipc");
   const file = socket + ".desktop";
   if (!local(file)) return null;
-  return listen(file, desktop(flow.split(":")[0], transport(cli, socket)));
+  const run = desktop(flow.split(":")[0], transport(cli, socket));
+  const server = listen(file, run);
+  return { run, close: () => server.close() };
 }
 module.exports = { desktop, start };

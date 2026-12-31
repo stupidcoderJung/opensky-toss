@@ -62,3 +62,9 @@ printf '%s\n' '{"steps":[{"action":"observe","effect":"none"}]}' |
 - 읽기 동작은 `observe`와 `screenshot`이다. 응답의 `screen`에는 논리 픽셀 단위의 버튼 영역과 글자가 있다. `screenshot`은 추가로 임시 PNG의 로컬 경로를 `image.path`에 돌려준다.
 - 한 요청에 한 동작만 넣고, 변경 시 최상위 `view`에 직전 응답의 값을 넣는다. 예를 들어 `{"view":"<직전 값>","steps":[{"action":"open","app":"calculator","effect":"none"}]}`을 보낸다. `home`은 추가 인자가 없다. `tap`의 `x`, `y`는 각각 0~1000 정수다. `click_control`의 `ref`는 직전 화면 버튼의 일회성 식별자다.
 - 지원하는 앱은 home, calendar, stopwatch, calculator, ink, files, system, settings, camera다. 웹 본문과 별도 창, 키보드 입력 중인 화면, 대기 화면은 이 단계의 대상에서 제외한다. 앱 전환 결과는 `verified`, 합성 터치 전달은 `delivered`다. 변경 후 응답의 새 화면을 확인한다. `outcome_unknown`이면 해당 세션의 CLI에서 `result ID`로 확인하고 같은 버튼을 자동으로 누르지 않는다.
+
+### 홈에서 앱 열기
+
+오하나 꽃을 누르고 입력란에서 ‘계산기 열어 줘’를 입력한다. 완료는 키보드만 접는다. 마이크 왼쪽 ↑를 눌러 전송하고, 필요하면 요청 중 취소를 누른다. 받아쓰기 결과도 직접 전송할 때까지 초안으로 남는다.
+
+본체에서 기존 OpenAI 연결과 기본 모델을 사용한다. 전송한 문장과 고정 도구 정의만 전달하며 전체 화면과 버튼 목록은 로컬에 남는다. API 사용료가 발생할 수 있다. 계산기·달력·스톱워치·그림판·시스템·설정·파일 중 한 앱 열기만 지원한다. 별도 소켓의 일반 desktop 명령은 AI 호출을 받지 않는다.

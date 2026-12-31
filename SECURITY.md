@@ -260,6 +260,8 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 
 ## Linux permissions
 
+On O-Hana, pressing the home composer's send arrow sends the submitted text to OpenAI's Responses endpoint with the configured voice project's key, the OpenAI default model, storage disabled and a fixed list of allowed apps. API usage can incur charges. Only the parent pipe can submit this request to the worker. No screenshots, UI labels, earlier messages or account settings are included. The only model action accepted here is opening one supported native app. Canceled requests are never retried. Cancellation cannot recall data already sent or undo an app launch already dispatched.
+
 The optional Toss flower driver accepts one local command per connection on `$OHANA_SOCK.desktop` inside the user's private runtime directory. Only enable it for an explicitly configured O-Hana session. Programs running as the same user can read the active native screen and issue taps, just as with the local O-Hana CLI. This endpoint is for trusted local automation. It is not a model approval mechanism. Renderer, voice and model input are not routed there.
 
 The worker uses a fixed CLI path and argument array, with only the explicit O-Hana socket and locale in the child's environment. No shell evaluates screen text. A new observation replaces the previous view. Views expire in 30 seconds. Actions check the shell instance, manual input flow, focus, keyboard, revision and control before dispatch. Interrupted actions are not replayed. O-Hana stores action receipts and removes temporary screen captures after 120 seconds or normal shutdown. The driver does not upload images, send screen data to providers or access API keys.
