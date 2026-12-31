@@ -143,7 +143,7 @@ function start({ configured, key, settings, quit, desktop }) {
   const request = require("./toss-request").requests({ run: desktop, key, emit: send });
   const lines = createInterface({ input: process.stdin });
   lines.on("line", (command) => {
-    if (command.startsWith("submit ") || command.startsWith("cancel ")) request(command);
+    if (/^(submit|cancel|hold|resume) /.test(command)) request(command);
     else if (command === "settings") { request("stop"); stop(); settings(); }
     else if (command === "enable") enable();
     else if (command === "pause") { stop(); idle(); }
