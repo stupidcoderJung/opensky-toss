@@ -162,6 +162,14 @@ An AI behind an API key or your own server can also correct a reply that was cut
 
 ## Setup
 
+The [O-Hana Desktop Driver](docs/toss.md#o-hana-desktop-driver) runs on the tablet. Return hides the keyboard. Typed and dictated words stay in a draft until the person taps the arrow. Opensky then sends the request and the latest screen to OpenAI. Each desktop call can open an app or HTTPS page, select a visible control, tap, scroll, fill a focused text field, submit a search or wait. A fresh screenshot follows each action. Taking over interrupts the task. The driver distinguishes foreground verification and input delivery from completion of the user's request.
+
+In the O-Hana development session the flower also opens over supported native apps. The keyboard appears on a tap in the field. When the bundle supplies a Hax worker, the same OpenAI turn starts with `desktop` and the `ohana_load` skill index. Selecting skills adds their instructions and device functions to subsequent rounds of this request. The model can combine them with desktop input, check receipts and continue the work already on screen. Hax runs the existing device tools on the tablet without another model or account. The next submission gets a fresh index.
+
+The O-Hana flower voice worker remembers a verified OpenAI voice connection across app restarts and upgrades that preserve the account home. Replacing it requires another successful check. Restoring the connection leaves listening off until the user enables it.
+
+On the [Toss ARM64 kiosk](docs/toss.md), first-run setup offers function keys for typing without voice, deferring the AI and leaving permissions off. The optional practice stays in the setup window. Only **Start using Opensky** completes setup in this mode. The portrait conversation screen reuses the provider settings and command handler. It keeps a scrollable list in memory, labels local information separately and docks a Korean and English keyboard below the prompt. Home or F10 exits this app instance, including its setup and overlay windows.
+
 The first few minutes. Setup shows what Opensky does, tries your microphone, helps you choose an AI, turns on what your computer needs to allow, teaches the shortcut and lets you practice three short requests on your own desktop. By the end, you’ve used it for real.
 
 The order matters. Voice comes before the AI, because hearing it work is the moment Opensky makes sense, and it works on Mac and Windows before you’ve signed in to anything.

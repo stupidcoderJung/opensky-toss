@@ -63,6 +63,7 @@ function resize(width, height) {
   sky.send("resize", width, height);
 }
 function fit() {
+  if (document.documentElement?.classList.contains("tablet")) return;
   setRoom();
   const width = wantedWidth();
   panel.style.width = width + "px";
@@ -183,6 +184,7 @@ function answerUpdate(action = "dismiss") {
   updateRequest = undefined;
 }
 function closeSheet() {
+  globalThis.tabletArchive?.();
   answerUpdate();
   carryOn = undefined;
   buttons = [];
@@ -395,7 +397,14 @@ panel.onmouseleave = () => {
 input.oninput = () => {
   typing();
   refresh();
-  if (!lesson && !prefs?.wayland && input.value.length === 1) sky.send("warm");
+  if (
+    !lesson &&
+    !prefs?.wayland &&
+    input.value.length === 1 &&
+    (!document.documentElement?.classList.contains("tablet") ||
+      prefs?.configured)
+  )
+    sky.send("warm");
 };
 $("gear").onfocus = () => {
   over = true;

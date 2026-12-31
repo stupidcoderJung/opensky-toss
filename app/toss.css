@@ -1,0 +1,513 @@
+/* The kiosk owns one portrait surface. The composer stays outside the scroll area. */
+html.tablet {
+  --size-display: 46px;
+  --size-title: 34px;
+  --size-heading: 28px;
+  --size-lead: 26px;
+  --size-body: 24px;
+  --size-label: 23px;
+  --size-caption: 21px;
+  --size-system: 19px;
+  --ui: system-ui, NanumGothic, sans-serif;
+  background: #0a1530;
+  font-size: var(--size-label);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.tablet button {
+  touch-action: manipulation;
+}
+.tablet button:active {
+  filter: brightness(1.35);
+  transform: scale(0.97);
+}
+.tablet #win,
+.tablet #bar {
+  width: 100vw !important;
+  height: 100dvh;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0a1530;
+  box-shadow: none;
+}
+.tablet .tabletTop {
+  height: 112px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 24px 32px;
+  font-size: 32px;
+  font-weight: 700;
+  position: relative;
+  z-index: 2;
+  background: #09152f;
+}
+.tablet .tabletTop img {
+  width: 56px;
+  border-radius: 15px;
+}
+.tablet .tabletTop span {
+  margin-left: auto;
+  margin-right: 90px;
+  font-size: 24px;
+}
+.tablet .connection {
+  margin-left: auto;
+  color: #ffdda0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-radius: 40px;
+  background: var(--color-fill);
+  padding: 0 22px;
+  font-size: 22px;
+  min-height: 64px;
+}
+.tablet .connection::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-warn);
+}
+.tablet #gear,
+.tablet #bar .rnd,
+.tablet #win .rnd.back,
+.tablet #win #close {
+  opacity: 1;
+  width: 72px;
+  height: 72px;
+  min-width: 72px;
+  margin: 0;
+  border-radius: 24px;
+  background: var(--color-fill);
+}
+.tablet #bar #gear {
+  margin-left: auto;
+}
+.tablet .connection:not([hidden]) + #gear {
+  margin-left: 0 !important;
+}
+.tablet #bar .rnd svg,
+.tablet #win #close svg,
+.tablet #win .rnd.back svg {
+  width: 36px;
+  height: 36px;
+}
+.tablet .conversation {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+.tablet .intro {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  position: relative;
+  padding: 0 42px 38px;
+  isolation: isolate;
+  min-height: 290px;
+}
+.tablet .ridges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  object-fit: cover;
+  object-position: center 45%;
+}
+.tablet .intro::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    #09152f,
+    transparent 24%,
+    transparent 46%,
+    #0a1530 98%
+  );
+  z-index: -1;
+}
+.tablet .intro h1 {
+  font-size: 49px;
+  line-height: 1.3;
+  letter-spacing: -0.04em;
+}
+.tablet .intro p {
+  margin-top: 16px;
+  color: var(--color-text-2);
+  font-size: 25px;
+}
+.tablet .thread:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  padding: 32px;
+  flex: none;
+}
+.tablet .turn {
+  align-self: flex-start;
+  max-width: 89%;
+  font-size: 26px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.tablet .turn small {
+  display: block;
+  color: var(--color-ice);
+  margin-bottom: 10px;
+}
+.tablet .turn div {
+  background: var(--color-surface-solid);
+  padding: 19px 25px;
+  border-radius: 6px 28px 28px;
+}
+.tablet .mine {
+  align-self: flex-end;
+}
+.tablet .mine small {
+  display: none;
+}
+.tablet .mine div {
+  background: var(--color-accent);
+  border-radius: 28px 6px 28px 28px;
+}
+.tablet .composer {
+  flex: none;
+  padding: 0 28px 32px;
+}
+.tablet .suggestions {
+  display: flex;
+  gap: 14px;
+  padding: 16px 0 24px;
+}
+.tablet .suggestions button {
+  border: 1px solid #496287;
+  border-radius: 40px;
+  font-size: 23px;
+  flex: 1;
+  min-height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.tablet .suggestions svg {
+  width: 30px;
+  color: var(--color-ice);
+}
+.tablet #command {
+  padding: 12px 14px 12px 28px;
+  gap: 12px;
+  background: #1c3158;
+  border: 2px solid #425b87;
+  border-radius: 36px;
+  height: 104px;
+}
+.tablet #command:focus-within {
+  border-color: #75baff;
+}
+.tablet #command img {
+  display: none;
+}
+.tablet #prompt,
+.tablet #words {
+  font-size: 28px;
+  height: 72px;
+  line-height: 72px;
+}
+.tablet #command #go.stop {
+  background: var(--color-accent);
+  color: white;
+}
+.tablet .touchkeys {
+  display: grid;
+  gap: 12px;
+  margin: 26px -16px -12px;
+}
+.tablet .keyrow {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.tablet .keyrow button {
+  height: 86px;
+  flex: 1;
+  min-width: 0;
+  background: #2a4066;
+  border-radius: 14px;
+  font-size: 30px;
+  box-shadow: 0 3px 0 #030c22;
+}
+.tablet .keyrow button:active,
+.tablet .keyrow button.on {
+  background: var(--color-accent);
+}
+.tablet .keyrow:nth-child(2) {
+  padding: 0 39px;
+}
+.tablet .keyrow .space {
+  flex: 3;
+}
+.tablet .keyrow .lower,
+.tablet .keyrow .shift,
+.tablet .keyrow .erase {
+  flex: 1.5;
+}
+.tablet .keyrow:last-child button {
+  font-size: 24px;
+}
+.tablet #bar:has(#settings:not([hidden])) :is(.conversation, .composer) {
+  display: none;
+}
+.tablet #bar #settings,
+.tablet #bar #sheet {
+  overflow: auto;
+  min-height: 0;
+  max-height: 65vh;
+  padding: 22px 32px;
+  background: #112344;
+}
+.tablet #bar #settings {
+  flex: 1;
+  max-height: none;
+}
+.tablet #settings .head {
+  height: 92px;
+}
+.tablet #settings .ln,
+.tablet #settings button:not(.rnd),
+.tablet #sheet button {
+  min-height: 68px;
+  height: auto;
+  padding-block: 12px;
+}
+.tablet #settings small,
+.tablet #settings .ln small {
+  font-size: 21px;
+  line-height: 1.4;
+}
+.tablet #sheet .reply {
+  max-height: 48vh;
+  font-size: 25px;
+}
+.tablet #bar:has(#sheet:not([hidden])) .composer {
+  padding-top: 18px;
+}
+.tablet #win .tabletTop::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 6px;
+  background: var(--color-ice);
+  width: var(--progress);
+}
+.tablet #win #close {
+  right: 22px;
+  top: 20px;
+  z-index: 4;
+}
+.tablet #win #move,
+.tablet #win #rail {
+  display: none;
+}
+.tablet #win #sky {
+  object-fit: cover;
+}
+.tablet #win #view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  position: relative;
+  padding: 46px 42px 0;
+  gap: 34px;
+}
+.tablet #view > * {
+  position: static;
+  flex-shrink: 0;
+  max-height: none;
+}
+.tablet #view .stage {
+  flex: 1;
+  min-height: 350px;
+}
+.tablet #view .copy {
+  margin-top: auto;
+}
+.tablet #view .copy.top {
+  margin-top: 0;
+}
+.tablet #view .sub {
+  max-width: none;
+  line-height: 1.52;
+  margin-top: 22px;
+}
+.tablet #view .foot {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -42px;
+  padding: 26px 30px 36px;
+  background: #0c1b38;
+  gap: 18px;
+  flex-wrap: wrap;
+  z-index: 2;
+}
+.tablet #view .foot .gap {
+  display: none;
+}
+.tablet #view .foot button {
+  min-height: 82px;
+  flex: auto;
+  font-size: 24px;
+  white-space: normal;
+}
+.tablet #view .foot .rnd.back {
+  flex: none;
+}
+.tablet #view .foot [aria-keyshortcuts]::before {
+  font-size: 18px;
+  opacity: 0.8;
+}
+.tablet #view .ways {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: auto;
+}
+.tablet #view .way,
+.tablet #view .way.big {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 22px;
+  min-height: 126px;
+  gap: 18px;
+}
+.tablet #view .way svg {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  margin: 0;
+}
+.tablet #view .way strong {
+  font-size: 25px;
+  line-height: 1.3;
+}
+.tablet #view .way small {
+  font-size: 21px;
+  line-height: 1.4;
+}
+.tablet #view .way em {
+  display: none;
+}
+.tablet #view .card {
+  overflow: visible;
+}
+.tablet #view .card .ln {
+  padding-block: 25px;
+  font-size: 24px;
+  min-height: 104px;
+  height: auto;
+}
+.tablet #view .card .ln small {
+  font-size: 21px;
+}
+.tablet #view :is(.ways, .card) + .foot {
+  margin-top: auto;
+}
+.tablet #view .sum {
+  gap: 15px;
+  flex-direction: column;
+}
+.tablet #view .sum > * {
+  min-height: 72px;
+  padding: 18px;
+  font-size: 23px;
+}
+.tablet #view .keys {
+  margin-block: auto;
+}
+.tablet #win.bright #view .foot {
+  background: #e1f0ff;
+}
+.tablet #view .sample {
+  max-width: 100%;
+  transform: scale(1.35);
+}
+.tablet .appIcon {
+  width: 168px;
+  border-radius: 44px;
+  box-shadow: 0 20px 80px #61a8ff50;
+}
+.tablet .deviceIcon {
+  padding: 42px;
+  border-radius: 50%;
+  background: #15294e95;
+}
+.tablet .deviceIcon svg {
+  width: 105px;
+  height: 105px;
+}
+.tablet #view .foot .btn {
+  border-radius: 24px;
+}
+.tablet .homeKey {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 112px;
+  height: 72px;
+  font-size: 24px;
+  background: #233657;
+  border: 1px solid #4a628a;
+  border-radius: 24px;
+  margin-right: 10px;
+}
+.tablet .homeKey svg {
+  width: 32px;
+}
+.tablet .suggestions button:first-child {
+  background: var(--color-accent);
+  border-color: transparent;
+}
+.tablet .suggestions button:first-child svg {
+  color: white;
+}
+.tablet #bar.paged #gear {
+  display: none;
+}
+.tablet #bar #settings button.ln {
+  min-height: 110px;
+  padding: 22px 12px;
+}
+.tablet #bar #settings .ln .r svg {
+  width: 28px;
+  height: 28px;
+}
+.tablet #win .foot .link {
+  background: var(--color-fill);
+  border-radius: 24px;
+}
+.tablet #view .foot .link[aria-keyshortcuts] {
+  background: var(--color-primary);
+  color: var(--color-on-light);
+  text-decoration: none;
+  font-weight: 700;
+}
+.tablet #view .touchkeys[hidden] { display: none; }
+.tablet #view .touchkeys { margin: 0; flex-shrink: 0; }
+.tablet #view .keyrow button { height: 66px; color: white; }
+.tablet #view input[type=password] { font-size: 25px; min-height: 68px; }

@@ -135,7 +135,10 @@ class Setup {
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
-    win.loadFile(path.join(__dirname, file + ".html"));
+    win.loadFile(
+      path.join(__dirname, file + ".html"),
+      this.tablet && file === "setup" ? { query: { tablet: "1" } } : undefined,
+    );
     return win;
   }
   get active() {
@@ -152,13 +155,17 @@ class Setup {
     const { workArea } = screen.getPrimaryDisplay();
     // On a small screen, or with very large text, it shrinks until all of it
     // fits. The button that goes on is at the bottom.
-    const scale = Math.min(
-      1,
-      workArea.width / (size.width + 32),
-      workArea.height / (size.height + 32),
-    );
-    const width = Math.round(size.width * scale);
-    const height = Math.round(size.height * scale);
+    const scale = this.tablet
+      ? 1
+      : Math.min(
+          1,
+          workArea.width / (size.width + 32),
+          workArea.height / (size.height + 32),
+        );
+    const width = this.tablet ? workArea.width : Math.round(size.width * scale);
+    const height = this.tablet
+      ? workArea.height
+      : Math.round(size.height * scale);
     const win = (this.window = this.create("setup", {
       width,
       height,
@@ -185,7 +192,7 @@ class Setup {
     });
   }
   begin() {
-    return { step: this.start, sizes: size };
+    return { step: this.start, sizes: size, toss: !!this.toss };
   }
   returnToWindow() {
     this.endHelper();
@@ -200,7 +207,7 @@ class Setup {
     this.step = step;
     if (before === "voice" && step !== "voice") this.stopTrial();
     if (before === "practice" && step !== "practice") this.endCoach();
-    if (step === "practice") this.startCoach();
+    if (step === "practice" && !this.toss && !this.tablet) this.startCoach();
     this.remember?.(step);
   }
 

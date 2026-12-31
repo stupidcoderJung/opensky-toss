@@ -5,6 +5,19 @@ const view = $("view");
 const scene = new Sky($("sky"));
 $("close").append(draw("close"));
 
+// Only the explicitly marked choice on the current setup page is eligible.
+// No global shortcut, provider form, permission prompt or approval handler.
+let toss = false;
+let choice;
+function shortcut(key, button) {
+  if (toss && !single) {
+    choice = { key, button };
+    button.setAttribute("aria-keyshortcuts", key);
+    button.title = key;
+  }
+  return button;
+}
+
 let prefs,
   step = "welcome",
   // Opened from Settings to connect another AI, then closed again.
@@ -108,7 +121,7 @@ const foot = (...right) =>
   h(
     ".foot.in.d3",
     null,
-    earlier() && round("back", tr("Back"), "back", goBack),
+    !prefs.flowerVoice && earlier() && round("back", tr("Back"), "back", goBack),
     h("span.gap"),
     ...right,
   );
@@ -137,7 +150,10 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function go(next, problem = "") {
   token++;
   trouble = problem;
+  choice = undefined;
   step = next;
+  if (typeof window.tabletStep === "function")
+    window.tabletStep(step, at(step) + 1, path().length);
   if (next !== "access" || problem) accessChecked = false;
   scene.climb(heights[next]);
   $("win").classList.toggle("bright", next === "ready");
@@ -183,6 +199,21 @@ const spoken = () => prefs.voice;
 
 const screens = {
   welcome() {
+    if (window.tabletStep) {
+      show(
+        h(
+          ".stage",
+          null,
+          h("img.appIcon", { src: "../assets/icon.svg", alt: "" }),
+        ),
+        copy(
+          "오하나에서 시작하기",
+          "화면 키보드로 대화하고 기기 상태를 확인하세요. AI는 직접 연결해야 하며 이 기기에서는 화면 제어를 지원하지 않아요.",
+        ),
+        foot(shortcut("F2", primary("설정 시작", after))),
+      );
+      return;
+    }
     const text = h("span");
     const mark = h("i.st");
     const canvas = h("canvas");
@@ -204,7 +235,7 @@ const screens = {
           "Say what you want, or type it. Opensky sees your screen and does the clicking.",
         ),
       ),
-      foot(primary(tr("Set up Opensky"), after)),
+      foot(shortcut("F2", primary(tr("Set up Opensky"), after))),
     );
     demo(text, canvas, mark, stop);
   },
@@ -225,7 +256,7 @@ const screens = {
             guideVisit = visit;
             return sky.invoke("getKey", "voiceGuide");
           }),
-          next,
+          shortcut("F3", next),
         ),
       );
       // Check only the configured loopback server. Leave the microphone off
@@ -281,7 +312,13 @@ const screens = {
               ),
             ),
       foot(
-        link(tr(off ? "Type instead" : "Continue without voice"), withoutVoice),
+        shortcut(
+          "F3",
+          link(
+            tr(off ? "Type instead" : "Continue without voice"),
+            withoutVoice,
+          ),
+        ),
         primary(
           tr(
             linuxRetry
@@ -351,9 +388,11 @@ const screens = {
     show(
       copy(
         tr("Choose your AI"),
-        tr(
-          "It reads your screen and works out the steps. You can switch any time.",
-        ),
+        window.tabletStep
+          ? "연결은 선택 사항이에요. 나중에 설정에서 선택할 수 있어요."
+          : tr(
+              "It reads your screen and works out the steps. You can switch any time.",
+            ),
         true,
       ),
       h(
@@ -373,7 +412,9 @@ const screens = {
           "",
           "here",
           tr("Keep it on {computer}", { computer: here() }),
-          tr("Private and free. One 1.9 GB download."),
+          window.tabletStep
+            ? "별도 모델과 실행 환경 필요 · 현재 미검증"
+            : tr("Private and free. One 1.9 GB download."),
           "local",
         ),
         way(
@@ -392,14 +433,17 @@ const screens = {
         ),
       ),
       foot(
-        prefs.configured
-          ? primary(
-              tr("Keep {service}", {
-                service: tr(serviceName(prefs.provider)),
-              }),
-              after,
-            )
-          : link(tr("Decide later"), after),
+        shortcut(
+          "F4",
+          prefs.configured
+            ? primary(
+                tr("Keep {service}", {
+                  service: tr(serviceName(prefs.provider)),
+                }),
+                after,
+              )
+            : link(tr("Decide later"), after),
+        ),
       ),
     );
   },
@@ -648,7 +692,7 @@ const screens = {
     let service, choice, pending;
     const mine = token;
     const field = h("input.field", {
-      type: "text",
+      type: prefs.tablet ? "password" : "text",
       "aria-label": tr("API key"),
       placeholder: tr("Paste a key"),
       autocomplete: "off",
@@ -744,6 +788,7 @@ const screens = {
       next.disabled = false;
     }
     function privacy() {
+      if (prefs.flowerVoice) return;
       note.replaceChildren(
         safe(
           service?.name === "Google"
@@ -766,7 +811,13 @@ const screens = {
     function read() {
       const value = field.value.trim();
       // Keys stay hidden once something is there.
-      field.type = value ? "password" : "text";
+      field.type = prefs.tablet || value ? "password" : "text";
+      if (prefs.flowerVoice) {
+        choice = { connection: "openai", id: "gpt-transcribe" };
+        next.textContent = "OpenAI 연결";
+        next.disabled = !value.startsWith("sk-") || value.length < 16;
+        return;
+      }
       service = choice = null;
       tag.replaceChildren();
       next.disabled = true;
@@ -826,8 +877,12 @@ const screens = {
     };
     show(
       copy(
-        tr("Paste your API key"),
-        tr(
+        prefs.flowerVoice ? "OpenAI 음성 인식 연결" : tr("Paste your API key"),
+        prefs.flowerVoice ? (prefs.flowerRestoreFailed
+          ? "저장한 키를 불러오지 못했습니다. 파일을 복구하거나 새 키를 연결하세요."
+          : prefs.flowerSaved
+            ? "본체에 키가 저장되어 있습니다. 새 키를 연결하면 교체됩니다."
+            : "연결한 키는 본체에 암호화해 저장하며 업데이트 후에도 자동으로 불러옵니다.") : tr(
           "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.",
         ),
         true,
@@ -835,6 +890,13 @@ const screens = {
       h(".card.in.d2", null, h(".keyw", null, field, tag), note, below),
       foot(next),
     );
+    if (prefs.flowerVoice) {
+      const board = h(".touchkeys", { hidden: true });
+      view.insertBefore(board, view.lastChild);
+      tossKeyboard(field, board, "ABC");
+      field.onfocus = () => { board.hidden = false; };
+      field.onclick = () => { board.hidden = false; };
+    }
     read();
   },
   server() {
@@ -1087,6 +1149,25 @@ const screens = {
     read();
   },
   access() {
+    if (window.tabletStep) {
+      const later = trouble === "later";
+      show(
+        h(".stage", null, h(".deviceIcon", null, draw("here"))),
+        copy(
+          later ? "화면 제어는 꺼져 있어요" : "이 기기의 화면 권한",
+          "Weston에서는 Opensky가 다른 앱의 화면을 읽거나 누를 수 없어요. 권한을 변경하지 않고 계속할 수 있어요.",
+        ),
+        foot(
+          later
+            ? shortcut("F6", primary("이대로 계속", after))
+            : shortcut(
+                "F5",
+                primary("권한 요청 보류", () => go("access", "later")),
+              ),
+        ),
+      );
+      return;
+    }
     const { input, screen } = prefs.permissions;
     const fine = (state) =>
       state === "ready" || (state === "test" && accessChecked);
@@ -1146,11 +1227,14 @@ const screens = {
         ),
       ),
       all
-        ? foot(primary(tr("Continue"), after))
+        ? foot(shortcut("F6", primary(tr("Continue"), after)))
         : trouble === "later"
-          ? foot(btn("sec", tr("Continue for now"), after))
+          ? foot(shortcut("F6", btn("sec", tr("Continue for now"), after)))
           : foot(
-              link(tr("Not now"), () => go("access", "later")),
+              shortcut(
+                "F5",
+                link(tr("Not now"), () => go("access", "later")),
+              ),
               primary(
                 tr(
                   mac()
@@ -1167,6 +1251,17 @@ const screens = {
     );
   },
   shortcut() {
+    if (window.tabletStep) {
+      show(
+        h(".stage", null, h(".deviceIcon", null, draw("chat"))),
+        copy(
+          "손끝으로 대화하기",
+          "입력창을 누르면 한글 키보드가 열려요. ABC로 영문을 입력하고 내리기로 키보드를 닫을 수 있어요.",
+        ),
+        foot(shortcut("F7", primary("계속", after))),
+      );
+      return;
+    }
     const keys = prefs.shortcutKeys;
     if (!keys.length) {
       show(
@@ -1176,7 +1271,7 @@ const screens = {
             "Other apps already use the usual shortcuts. You can choose your own keys in Settings.",
           ),
         ),
-        foot(primary(tr("Continue"), after)),
+        foot(shortcut("F7", primary(tr("Continue"), after))),
       );
       return;
     }
@@ -1195,10 +1290,20 @@ const screens = {
         tr("Call it from anywhere"),
         tr("Press {keys} together.", { keys: spelled(keys) }),
       ),
-      foot(link(tr("Skip"), after)),
+      foot(shortcut("F7", link(tr("Skip"), after))),
     );
   },
   practice() {
+    if (toss || window.tabletStep) {
+      show(
+        copy(
+          tr("Skip practice"),
+          tr("On this tablet, setup leaves the desktop untouched."),
+        ),
+        foot(shortcut("F8", primary(tr("Skip"), after))),
+      );
+      return;
+    }
     show(
       copy(tr("Try it for real"), tr("Follow the panel on your desktop.")),
       foot(primary(tr("Continue"), () => go("ready"))),
@@ -1209,7 +1314,8 @@ const screens = {
   ready() {
     const { input, screen, mic } = prefs.permissions;
     const seen =
-      prefs.platform !== "darwin" || (input === "ready" && screen === "ready");
+      (!toss && prefs.platform !== "darwin") ||
+      (input === "ready" && screen === "ready");
     const hears =
       prefs.voice && !["settings", "restricted", "allow"].includes(mic);
     const on = (text) => h("span", null, h("i.st.ok"), text);
@@ -1239,7 +1345,7 @@ const screens = {
         toggle.setAttribute("aria-checked", String(!next));
       }
     };
-    const keys = prefs.shortcutKeys;
+    const keys = window.tabletStep ? [] : prefs.shortcutKeys;
     show(
       h("img.logo", { src: "../assets/icon.svg", alt: "" }),
       h(
@@ -1256,27 +1362,36 @@ const screens = {
         prefs.platform !== "win32" &&
           (seen
             ? on(tr("Screen access"))
-            : off(tr("Screen access is off."), "access")),
+            : window.tabletStep
+              ? h("span", null, h("i.st.no"), "화면 제어 미지원 · Weston")
+              : off(tr("Screen access is off."), "access")),
         keys.length > 0 && on(keys.join(mac() ? " " : " + ")),
       ),
       copy(
-        tr("Opensky is ready"),
-        keys.length
-          ? tr(
-              mac()
-                ? "Press {keys} whenever you need it. It’s also in your menu bar and Dock."
-                : "Press {keys} whenever you need it. It’s also in your tray and taskbar.",
-              { keys: spelled(keys) },
-            )
-          : tr(
-              mac()
-                ? "Open it from the menu bar whenever you need it."
-                : "Open it from the tray whenever you need it.",
-            ),
+        window.tabletStep ? "설정을 확인하세요" : tr("Opensky is ready"),
+        window.tabletStep
+          ? "입력창 위의 연결 상태에서 현재 사용할 수 있는 기능을 확인하세요."
+          : keys.length
+            ? tr(
+                mac()
+                  ? "Press {keys} whenever you need it. It’s also in your menu bar and Dock."
+                  : "Press {keys} whenever you need it. It’s also in your tray and taskbar.",
+                { keys: spelled(keys) },
+              )
+            : tr(
+                mac()
+                  ? "Open it from the menu bar whenever you need it."
+                  : "Open it from the tray whenever you need it.",
+              ),
       ),
       foot(
-        prefs.startAtLoginAvailable && toggle,
-        primary(tr("Start using Opensky"), () => sky.invoke("setup", "finish")),
+        !window.tabletStep && prefs.startAtLoginAvailable && toggle,
+        shortcut(
+          "F9",
+          primary(tr("Start using Opensky"), () =>
+            sky.invoke("setup", "finish"),
+          ),
+        ),
       ),
     );
   },
@@ -1442,7 +1557,7 @@ async function pressed() {
     "Same keys to hide it. You can pick a different shortcut in Settings.",
   );
   announce(tr("There it is"));
-  const next = primary(tr("Continue"), after);
+  const next = shortcut("F7", primary(tr("Continue"), after));
   view.querySelector(".foot").lastChild.replaceWith(next);
 }
 
@@ -1521,6 +1636,28 @@ sky.on((name, data) => {
 });
 $("close").onclick = () => sky.send("close");
 document.onkeydown = (event) => {
+  if (choice && event.key === choice.key) {
+    if (
+      !event.isTrusted ||
+      event.repeat ||
+      event.isComposing ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !document.hasFocus() ||
+      event.target !== view.querySelector("h1") ||
+      choice.button.disabled ||
+      !view.contains(choice.button)
+    )
+      return;
+    event.preventDefault();
+    const { button } = choice;
+    choice = undefined;
+    button.click();
+    return;
+  }
   if (freshEnter(event) && event.target === view.querySelector("h1"))
     $("next")?.click();
 };
@@ -1541,10 +1678,11 @@ window.addEventListener("focus", async () => {
 });
 Promise.all([sky.invoke("settings"), sky.invoke("setup", "begin")]).then(
   ([saved, wanted]) => {
+    toss = wanted.toss === true && saved.platform === "linux";
     prefs = saved;
     setPlatform(prefs.platform);
     setUiLanguage(prefs.locale);
-    single =
+    single = prefs.flowerVoice ||
       prefs.onboarded &&
       !!wanted.step &&
       !["welcome", "mic"].includes(wanted.step);

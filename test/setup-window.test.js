@@ -127,10 +127,17 @@ for (const [name, width, height, scale] of [
   });
 
 function renderSetup(prefs, invoke) {
+  const control = {
+    setAttribute() {},
+    click() {
+      if (!this.disabled) this.onclick();
+    },
+  };
   const { readFileSync } = require("node:fs");
   const { runInNewContext } = require("node:vm");
   const page = {
     append() {},
+    contains: (button) => [context.button, context.link].includes(button),
     replaceChildren() {},
     querySelector() {
       return context.headingNode;
@@ -158,7 +165,11 @@ function renderSetup(prefs, invoke) {
     h(tag, props, value) {
       if (tag.startsWith("h1.")) context.heading = value;
       if (tag === "button.link")
-        return (context.link = { ...props, textContent: value });
+        return (context.link = {
+          ...control,
+          ...props,
+          textContent: value,
+        });
       return {
         getBoundingClientRect() {},
         querySelector: () => ({}),
@@ -168,7 +179,13 @@ function renderSetup(prefs, invoke) {
       };
     },
     btn(kind, textContent, onclick, props) {
-      return (context.button = { textContent, onclick, focus() {}, ...props });
+      return (context.button = {
+        ...control,
+        textContent,
+        onclick,
+        focus() {},
+        ...props,
+      });
     },
     sky: {
       on(fn) {
@@ -1175,4 +1192,130 @@ test("with no free shortcut, setup names the menu bar on a Mac", () => {
       platform + ": " + live.textContent,
     );
   }
+});
+
+async function tossPage(overrides = {}, enabled = true) {
+  const prefs = {
+    platform: "linux",
+    permissions: { screen: "help", input: "help" },
+    shortcutKeys: ["Ctrl", "Space"],
+    ...overrides,
+  };
+  const calls = [];
+  const page = renderSetup(prefs, async (...args) => {
+    calls.push(args);
+    if (args[0] === "settings") return prefs;
+    if (args[1] === "begin") return { toss: enabled };
+    if (args[1] === "checkWhisper") return false;
+    if (args[0] === "set") return { ...prefs, voice: false };
+  });
+  Object.assign(page, {
+    calls,
+    setPlatform() {},
+    setUiLanguage() {},
+    serviceName: () => "Example",
+    matchMedia: () => ({ matches: true }),
+    Wave: class {
+      start() {}
+      set() {}
+      stop() {}
+    },
+    setTimeout() {},
+    press(key, more = {}) {
+      page.document.onkeydown({
+        key,
+        isTrusted: true,
+        target: page.headingNode,
+        preventDefault() {},
+        ...more,
+      });
+    },
+  });
+  page.document.hasFocus = () => true;
+  await new Promise(setImmediate);
+  return page;
+}
+
+test("Toss setup defers optional choices one key at a time", async () => {
+  const page = await tossPage();
+  for (const key of ["F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"]) {
+    page.press(key);
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(page.sent, [
+    ["step", "welcome"],
+    ["step", "mic"],
+    ["step", "ai"],
+    ["step", "access"],
+    ["step", "access"],
+    ["step", "shortcut"],
+    ["step", "practice"],
+    ["step", "ready"],
+  ]);
+  assert.deepEqual(page.calls, [
+    ["settings"],
+    ["setup", "begin"],
+    ["setup", "checkWhisper"],
+    ["set", "voice", false],
+    ["setup", "finish"],
+  ]);
+});
+
+test("Toss keys require opt-in, the focused heading and fresh input", async () => {
+  const normal = await tossPage({}, false);
+  normal.press("F2");
+  assert.deepEqual(normal.sent, [["step", "welcome"]]);
+  const page = await tossPage({ packagedVoice: true, configured: true });
+  for (const change of [
+    { repeat: true },
+    { isTrusted: false },
+    { isComposing: true },
+    { target: {} },
+    { ctrlKey: true },
+    { defaultPrevented: true },
+  ])
+    page.press("F2", change);
+  page.press("F9");
+  page.document.hasFocus = () => false;
+  page.press("F2");
+  assert.deepEqual(page.sent, [["step", "welcome"]]);
+  page.document.hasFocus = () => true;
+  page.press("F2");
+  page.press("F2");
+  page.press("F3");
+  page.press("F3");
+  await new Promise(setImmediate);
+  page.press("F4");
+  assert.deepEqual(page.sent.at(-1), ["step", "access"]);
+  assert.deepEqual(page.calls.slice(2), [["set", "voice", false]]);
+});
+
+test("Toss practice stays in setup without opening a desktop coach", () => {
+  for (const toss of [true, false]) {
+    let calls = 0;
+    const setup = new Setup({ toss, startCoach: () => calls++ });
+    assert.equal(setup.begin().toss, toss);
+    setup.moved("practice");
+    assert.equal(calls, toss ? 0 : 1);
+  }
+});
+
+test("Toss cannot turn a disabled or changed option into a permission request", async () => {
+  const page = await tossPage({
+    permissions: { input: "ready", screen: "ready" },
+    shortcutKeys: [],
+  });
+  page.press("F2");
+  page.press("F3");
+  assert.equal(page.calls.length, 3);
+  await new Promise(setImmediate);
+  page.press("F3");
+  await new Promise(setImmediate);
+  page.press("F4");
+  page.press("F5");
+  assert.deepEqual(page.sent.at(-1), ["step", "access"]);
+  page.press("F6");
+  page.press("F7");
+  assert.deepEqual(page.sent.at(-1), ["step", "practice"]);
+  assert.deepEqual(page.calls.slice(3), [["set", "voice", false]]);
 });

@@ -179,6 +179,10 @@ h1 {
   min-height: 42px;
   padding: 8px 22px;
 }
+.foot [aria-keyshortcuts]::before {
+  content: attr(aria-keyshortcuts);
+  margin-inline-end: 0.5em;
+}
 .foot .btn:disabled {
   box-shadow: none;
 }

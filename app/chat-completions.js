@@ -84,14 +84,15 @@ const interrupted =
 
 // The calls in a reply. Nothing ran yet, so a wrong one can be corrected. An ID
 // that comes back could run something twice, so that ends the request.
-function callsIn(message, seen, label) {
+function callsIn(message, seen, label, skills) {
   const calls = message.tool_calls ?? [];
   if (
     calls.some(
       (call) =>
         typeof call?.id !== "string" ||
         !call.id ||
-        call.function?.name !== tool.name,
+        (call.function?.name !== tool.name &&
+          !(calls.length === 1 && skills?.has(call.function?.name))),
     )
   )
     throw wrongCall();
@@ -99,7 +100,7 @@ function callsIn(message, seen, label) {
     if (seen.has(id)) throw Error("Duplicate tool request.");
     seen.add(id);
   }
-  if (calls.length && !readArguments(calls[0]))
+  if (calls[0]?.function?.name === tool.name && !readArguments(calls[0]))
     throw wrongCall("Invalid tool arguments from " + label + ".");
   return calls;
 }
@@ -249,10 +250,13 @@ class ChatCompletions {
           // DeepSeek refuses a request with tools if an earlier answer comes back
           // without the thoughts it sent along, also one that Opensky wrote.
           if (message.reasoning_content) this.thinks = true;
-          calls = callsIn(message, seen, label);
+          calls = callsIn(message, seen, label, this.skills);
           if (calls.length) {
             if (dialogue) throw wrongCall();
-            next = view.resolve(readArguments(calls[0]).steps);
+            next =
+              calls[0].function.name === tool.name
+                ? view.resolve(readArguments(calls[0]).steps)
+                : { device: calls[0] };
           } else {
             const { content } = message;
             answer = typeof content === "string" && content.trim() && content;
@@ -309,16 +313,22 @@ class ChatCompletions {
             (steps.length === 1 && steps[0].action === "click")) &&
           past.slice(-known).every(same);
         if (known >= (inARow ? mostInARow : mostRepeats)) return cannotTell();
-        const result = next.steps
-          ? await view.act(next.steps)
-          : box
-            ? "Read only. No input sent."
-            : "Nothing ran.";
+        const result = next.device
+          ? await this.deviceCall(next.device)
+          : next.steps
+            ? await view.act(next.steps)
+            : box
+              ? "Read only. No input sent."
+              : "Nothing ran.";
         if (turn.signal.aborted) return;
-        if (next.steps && !view.unsent) acted = true;
+        if (next.device || (next.steps && !view.unsent)) acted = true;
         // Scrolling on is no sign of trouble. One more item in the cart is.
         if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
         messages.at(-1).content.splice(1);
+        // Keep the receipt. Only the most recent tool's images are needed.
+        const receipt = messages.at(-2);
+        if (this.skills && receipt?.role === "tool" && Array.isArray(receipt.content))
+          receipt.content = receipt.content[0].text;
         messages.push(
           message,
           {
