@@ -162,7 +162,9 @@ An AI behind an API key or your own server can also correct a reply that was cut
 
 ## Setup
 
-The O-Hana Desktop Driver runs in the [Toss flower worker](docs/toss.md#o-hana-desktop-driver). A local client can inspect the focused native screen, request a masked capture, open a native app, tap a point or choose a visible control. Every write consumes one view. Changing the target or taking over stops the sequence. The O-Hana home composer keeps typed or dictated words in a draft. Only its send arrow submits the text to OpenAI. Return hides the keyboard. The model can select one supported built-in app to open. The local driver verifies the new foreground app. The initial view is never refreshed to retry an interrupted request.
+The [O-Hana Desktop Driver](docs/toss.md#o-hana-desktop-driver) runs on the tablet. Return hides the keyboard. Typed and dictated words stay in a draft until the person taps the arrow. Opensky then sends the request and the latest screen to OpenAI. Each desktop call can open an app or HTTPS page, select a visible control, tap, scroll, fill a focused text field, submit a search or wait. A fresh screenshot follows each action. Taking over interrupts the task. The driver distinguishes foreground verification and input delivery from completion of the user's request.
+
+In the O-Hana development session the flower also opens over supported native apps. The keyboard appears on a tap in the field. When the bundle supplies a Hax worker, the same OpenAI turn starts with `desktop` and the `ohana_load` skill index. Selecting skills adds their instructions and device functions to subsequent rounds of this request. The model can combine them with desktop input, check receipts and continue the work already on screen. Hax runs the existing device tools on the tablet without another model or account. The next submission gets a fresh index.
 
 The O-Hana flower voice worker remembers a verified OpenAI voice connection across app restarts and upgrades that preserve the account home. Replacing it requires another successful check. Restoring the connection leaves listening off until the user enables it.
 

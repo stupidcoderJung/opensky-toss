@@ -5,6 +5,13 @@ const { execFile } = require("node:child_process");
 const { randomBytes, randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { promisify } = require("node:util");
+const {
+  openWeb,
+  webInput,
+  captureWeb,
+  publicURL,
+  active,
+} = require("./toss-web");
 const exec = promisify(execFile);
 
 const apps = [
@@ -24,6 +31,9 @@ const fields = new Map([
   ["open", ["app"]],
   ["home", []],
   ["tap", ["x", "y"]],
+  ["type", ["text"]],
+  ["press", ["text"]],
+  ["scroll", ["dy"]],
   ["click_control", ["ref"]],
 ]);
 const failure = (reason) => ({ ok: false, reason });
@@ -49,7 +59,24 @@ function valid(request) {
     return false;
   switch (step.action) {
     case "open":
-      return apps.includes(step.app);
+      return (
+        apps.includes(step.app) ||
+        step.app === "internet" ||
+        !!publicURL(step.app)
+      );
+    case "type":
+      return (
+        typeof step.text === "string" &&
+        !!step.text &&
+        step.text.length <= 512 &&
+        !/[\x00-\x1f]/.test(step.text)
+      );
+    case "press":
+      return ["enter", "escape"].includes(step.text);
+    case "scroll":
+      return (
+        Number.isInteger(step.dy) && step.dy !== 0 && Math.abs(step.dy) <= 3000
+      );
     case "tap":
       return coordinate(step.x) && coordinate(step.y);
     case "click_control":
@@ -84,27 +111,49 @@ function transport(cli, socket) {
     if (
       r.protocol !== "ohana/1" ||
       r.request_id !== id ||
-      r.action !== action ||
-      !r.ok ||
-      r.status !== "verified" ||
-      !r.result
+      r.action !== action
     )
       throw Error("unverified");
+    if (!r.ok || r.status !== "verified" || !r.result) {
+      const error = Error("unverified");
+      if (
+        action === "web.read" &&
+        r.status === "failed" &&
+        r.reason === "dom_empty_use_web_capture"
+      )
+        error.code = "dom_empty_use_web_capture";
+      throw error;
+    }
     return r.result;
   };
 }
 
 function desktop(epoch, call) {
   let last;
-  async function read(flow) {
+  async function read(flow, webCapture, signal) {
     const state = await call("state");
     if (
       state.flow?.split(":")[0] !== epoch ||
       (flow && flow !== state.flow) ||
       state.standby ||
-      !apps.includes(state.app)
+      (!apps.includes(state.app) && state.app !== "internet")
     )
       return null;
+    if (state.app === "internet") {
+      if (webCapture) return captureWeb(call, state.flow, signal);
+      const page = await call("web.state");
+      const s = await call("screen.observe");
+      if (
+        !active(page) ||
+        !s.focused ||
+        s.app !== state.app ||
+        page.revision !== s.revision ||
+        page.tab !== s.tab ||
+        page.document !== s.document
+      )
+        return null;
+      return { s, flow: state.flow };
+    }
     const s = await call("screen.observe");
     if (
       s.app !== state.app ||
@@ -121,7 +170,7 @@ function desktop(epoch, call) {
       return null;
     return { s, flow: state.flow };
   }
-  function bind({ s, flow }) {
+  function bind({ s, flow, image }) {
     const view = randomBytes(12).toString("hex");
     const controls = s.controls.map((c, i) => ({
       ...c,
@@ -132,6 +181,7 @@ function desktop(epoch, call) {
       flow,
       revision: s.revision,
       controls,
+      captured: !!image,
       at: performance.now(),
     };
     return { view, screen: { ...s, controls } };
@@ -153,13 +203,17 @@ function desktop(epoch, call) {
     let id;
     try {
       signal?.throwIfAborted();
-      const current = await read(reading ? initialFlow : previous.flow);
+      const current = await read(
+        reading ? initialFlow : previous.flow,
+        action === "screenshot",
+        signal,
+      );
       if (!current) return failure("screen_unavailable");
       const { s, flow } = current;
       const revision = s.revision;
       if (reading) {
-        let image;
-        if (action === "screenshot") {
+        let image = current.image;
+        if (action === "screenshot" && !image) {
           image = await call("screen.capture", [], { revision });
           if (
             image.local_only !== false ||
@@ -171,10 +225,46 @@ function desktop(epoch, call) {
           )
             return failure("invalid_capture");
         }
-        return { ok: true, status: "verified", ...bind(current), image };
+        signal?.throwIfAborted();
+        if (initialFlow && (await call("state")).flow !== initialFlow)
+          return failure("interrupted");
+        return {
+          ok: true,
+          status: "verified",
+          ...bind(current),
+          image,
+          playback: current.playback,
+        };
       }
       if (revision !== previous.revision) return failure("observation_changed");
       const app = action === "home" ? "home" : step.app;
+      const web = s.app === "internet";
+      if (app === "internet" || publicURL(app)) {
+        if (!web && (s.app !== "home" || s.panel !== "closed"))
+          return failure("open_home_first");
+        signal?.throwIfAborted();
+        id = randomUUID();
+        return await openWeb(call, app, { id, flow, revision }, signal, web);
+      }
+      if (web) {
+        if (
+          !previous.captured ||
+          action === "click_control" ||
+          (app && app !== "home")
+        )
+          return failure("unsupported");
+        signal?.throwIfAborted();
+        id = randomUUID();
+        if (app === "home") {
+          await call("web.home", [], { id, flow, revision });
+          const after = await read(flow);
+          if (after?.s.app !== "home") throw Error("Not home");
+          return { ok: true, id, status: "verified", ...bind(after) };
+        }
+        return await webInput(call, step, s, { id, flow, revision }, signal);
+      }
+      if (["type", "press", "scroll"].includes(action))
+        return failure("unsupported");
       let args;
       if (app) args = [app];
       else if (action === "tap")
@@ -246,4 +336,4 @@ function start(env = process.env) {
   const server = listen(file, run);
   return { run, close: () => server.close() };
 }
-module.exports = { desktop, start };
+module.exports = { desktop, start, nativeApps: Object.freeze(apps) };

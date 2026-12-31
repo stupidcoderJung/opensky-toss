@@ -4,92 +4,149 @@ const { submit, requests } = require("../app/toss-request");
 const { defaults } = require("../app/providers");
 const text = "계산기 열어 줘";
 const flow = "shell:4";
-const action = { action: "open", app: "calculator", effect: "none" };
-const tool = (step = action) => ({
+const action = { action: "open", text: "calculator", effect: "none" };
+const tool = (step = action, id = "one") => ({
   type: "function_call",
   status: "completed",
-  call_id: "one",
+  call_id: id,
   name: "desktop",
-  arguments: JSON.stringify(step),
+  arguments: JSON.stringify({ steps: [step] }),
 });
 const reply = (...output) => Response.json({ status: "completed", output });
-function fixture(result = reply(tool())) {
+const done = () =>
+  reply({
+    type: "message",
+    content: [{ type: "output_text", text: "완료했습니다." }],
+  });
+function fixture(...responses) {
   const calls = [],
     network = [];
+  let n = 0,
+    app = "home";
   const run = async (cmd, signal, expectedFlow) => {
     assert.equal(signal.aborted, false);
+    assert.equal(expectedFlow, flow);
     calls.push(cmd);
-    if (cmd.steps[0].action === "observe") {
-      assert.equal(expectedFlow, flow);
+    if (cmd.steps[0].action === "screenshot") {
+      n++;
       return {
         ok: true,
-        screen: { app: "home", panel: "closed", labels: ["private label"] },
-        view: "view",
+        screen: {
+          app,
+          panel: "closed",
+          controls: [],
+          labels: ["private label"],
+        },
+        view: "view" + n,
+        image: { path: "shot" + n },
       };
     }
-    return { ok: true, status: "verified", screen: { app: "calculator" } };
+    assert.equal(cmd.view, "view" + n);
+    if (cmd.steps[0].action === "open") app = cmd.steps[0].app;
+    return { ok: true, status: "verified", screen: { app } };
   };
   const options = {
     run,
     key: () => "synthetic",
     text,
     flow,
+    load: async (image) => "data:image/png;base64," + image.path,
     signal: new AbortController().signal,
     send: async (url, init) => {
       network.push({ url, ...init });
-      return result;
+      return responses.shift() || done();
     },
   };
   return { calls, network, options };
 }
-test("one explicit request sends only text and uses the view acquired before asking", async () => {
-  const { calls, network, options } = fixture();
-  assert.equal(await submit(options), "verified");
-  assert.equal(network.length, 1);
-  const [http] = network,
-    body = JSON.parse(http.body);
-  assert.equal(http.url, "https://api.openai.com/v1/responses");
-  assert.equal(http.redirect, "error");
-  assert.equal(body.input, text);
-  assert.equal(body.model, defaults.openai);
-  assert.equal(body.store, false);
-  assert.equal(body.parallel_tool_calls, false);
-  assert.equal(body.tool_choice, "auto");
-  assert.equal(body.tools[0].name, "desktop");
-  assert.doesNotMatch(http.body, /private label|synthetic|input_image|shell:4/);
-  assert.deepEqual(calls[1], { view: "view", steps: [action] });
-});
-test("the model chooses the app; do not infer calculator from the prompt", async () => {
-  const { options, calls } = fixture(
-    reply(tool({ ...action, app: "calendar" })),
+test("Opensky's original loop sends the latest image, tool receipt and reasoning in order", async () => {
+  const reasoning = { type: "reasoning", id: "r", summary: [] };
+  const { calls, network, options } = fixture(
+    reply(reasoning, tool()),
+    reply(tool({ action: "click", x: 500, y: 300, effect: "none" }, "two")),
+    done(),
   );
-  assert.equal(await submit(options), "unknown");
-  assert.equal(calls[1].steps[0].app, "calendar");
+  assert.equal(await submit(options), "answered");
+  assert.deepEqual(
+    calls.map((c) => c.steps[0].action),
+    ["screenshot", "open", "screenshot", "tap", "screenshot"],
+  );
+  assert.equal(network.length, 3);
+  const [first, second] = network.map((r) => JSON.parse(r.body));
+  assert.equal(network[0].url, "https://api.openai.com/v1/responses");
+  assert.equal(network[0].redirect, "error");
+  assert.equal(first.store, false);
+  assert.equal(first.parallel_tool_calls, false);
+  assert.equal(first.model, defaults.openai);
+  assert.equal(first.tools[0].name, "desktop");
+  assert.match(first.instructions, /O-Hana/);
+  assert.doesNotMatch(first.instructions, /YouTube|유튜브|double_click|macOS/);
+  const actions =
+    first.tools[0].parameters.properties.steps.items.properties.action.enum;
+  for (const name of [
+    "click",
+    "type",
+    "press",
+    "scroll",
+    "open",
+    "wait",
+    "click_control",
+  ])
+    assert.ok(actions.includes(name));
+  assert.equal(first.input[0].content[0].text, text);
+  assert.match(first.input[0].content.at(-1).image_url, /shot1$/);
+  assert.deepEqual(second.input[1], reasoning);
+  assert.equal(second.input[3].type, "function_call_output");
+  assert.equal(second.input[3].call_id, "one");
+  assert.match(second.input.at(-1).content.at(-1).image_url, /shot2$/);
+  assert.doesNotMatch(network[1].body, /shot1|private label|synthetic|shell:4/);
 });
-test("never act on message text, mixed output, bad tools, or an interrupted stream", async () => {
-  const message = {
-    type: "message",
-    content: [{ type: "output_text", text: JSON.stringify(action) }],
-  };
+test("a new website can be chosen without an app or phrase mapping", async () => {
+  const url = "https://example.org/results?q=flowers";
+  const { options, calls } = fixture(reply(tool({ ...action, text: url })));
+  await submit({ ...options, text: "꽃을 찾아 줘" });
+  assert.deepEqual(calls[1].steps, [
+    { action: "open", app: url, effect: "none" },
+  ]);
+});
+test("only a complete single supported step may reach the driver", async () => {
   for (const r of [
-    reply(message),
     reply(tool(), tool()),
-    reply(message, tool()),
     reply({ ...tool(), name: "other" }),
     reply({ ...tool(), arguments: "{" }),
     reply({ ...tool(), status: "incomplete" }),
-    reply(tool({ ...action, app: "camera" })),
-    reply(tool({ ...action, extra: true })),
+    reply({ type: "message", content: [] }, tool()),
     reply(tool({ ...action, effect: "delete" })),
-    reply(tool({ ...action, action: "tap" })),
+    reply(tool({ ...action, extra: 123 })),
+    reply(tool({ ...action, text: "file:///etc/passwd" })),
+    reply(tool({ ...action, text: "https://user:pass@example.com/" })),
+    reply({
+      ...tool(),
+      arguments: JSON.stringify({ steps: [action, action] }),
+    }),
     Response.json({ status: "incomplete", output: [tool()] }),
   ]) {
-    const { calls, options } = fixture(r);
+    const { options, calls } = fixture(r);
     assert.notEqual(await submit(options), "verified");
-    assert.equal(calls.length, 1);
+    assert.ok(calls.every((c) => c.steps[0].action === "screenshot"));
   }
 });
-test("missing key, invalid view and cancellation prevent transmission or dispatch", async () => {
+test("an uncertain write and a duplicate tool ID are never replayed", async () => {
+  const { calls, options } = fixture(reply(tool()), reply(tool()));
+  assert.notEqual(await submit(options), "verified");
+  assert.equal(calls.filter((c) => c.view).length, 1);
+  const f = fixture(reply(tool()));
+  assert.equal(
+    await submit({
+      ...f.options,
+      run: (cmd, ...rest) =>
+        cmd.view ? { ok: false, id: "id" } : f.options.run(cmd, ...rest),
+    }),
+    "unknown",
+  );
+  assert.equal(f.network.length, 1);
+});
+test("cancellation, bad frame and missing credentials stop the loop", async () => {
   const { calls, options, network } = fixture();
   assert.equal(await submit({ ...options, key: () => "" }), "unconfigured");
   assert.equal(
@@ -112,26 +169,27 @@ test("missing key, invalid view and cancellation prevent transmission or dispatc
   assert.equal(calls.length, 1);
 });
 test("no retry or disclosure of provider errors", async () => {
-  const { calls, options, network } = fixture(
+  const { options, network } = fixture(
     new Response("sensitive content", { status: 401 }),
   );
   assert.equal(await submit(options), "auth");
-  assert.equal(calls.length, 1);
   assert.equal(network.length, 1);
 });
-test("voice pipe accepts a single request, stops on cancellation and ignores stale cancels", async () => {
+test("one request in flight and no voice auto-submit", async () => {
   const { options } = fixture();
   const lines = [];
   const control = requests({
     ...options,
-    emit: (line) => lines.push(line),
+    emit: (line) => {
+      if (line.startsWith("request ")) lines.push(line);
+    },
     send: async (url, init) =>
       new Promise((resolve, reject) =>
         init.signal.addEventListener("abort", () => reject(init.signal.reason)),
       ),
   });
-  const command = "submit " + JSON.stringify({ id: "10", flow, text });
-  control(command);
+  control("text just a draft");
+  control("submit " + JSON.stringify({ id: "10", flow, text }));
   control("cancel 9");
   control("submit " + JSON.stringify({ id: "11", flow, text }));
   await new Promise(setImmediate);
@@ -139,4 +197,190 @@ test("voice pipe accepts a single request, stops on cancellation and ignores sta
   control("cancel 10");
   await new Promise(setImmediate);
   assert.deepEqual(lines, ["request 11 busy", "request 10 canceled"]);
+});
+test("web navigation is not a verified outcome and the planner can choose a point", async () => {
+  const open = () => reply(tool({ ...action, text: "https://example.org/" }));
+  const click = { action: "click", effect: "none", x: 123, y: 456 };
+  for (const follow of [done(), reply(tool(click, "second"))]) {
+    const { options, network, calls } = fixture(open(), follow);
+    const run = async (...args) => {
+      const reply = await options.run(...args);
+      if (reply.screen.app !== "home") reply.screen.app = "internet";
+      return reply;
+    };
+    assert.equal(await submit({ ...options, run }), "answered");
+    const payload = JSON.parse(network[1].body);
+    assert.equal(payload.input[0].content[0].text, text);
+    assert.match(payload.instructions, /Choose small details/);
+    assert.match(payload.input.at(-1).content[1].text, /"playback":null/);
+    assert.deepEqual(
+      payload.tools[0].parameters.properties.steps.items.properties.effect.enum,
+      ["none"],
+    );
+    if (network.length > 2)
+      assert.deepEqual(calls[3].steps, [{ ...click, action: "tap" }]);
+  }
+});
+
+function device(name, args, id = "index") {
+  return { ...tool(undefined, id), name, arguments: JSON.stringify(args) };
+}
+
+// A skill unknown to the app proves that discovery needs no product mapping.
+function registry() {
+  const calls = [];
+  const schema = (name) => ({
+    name,
+    type: "function",
+    parameters: { type: "object", properties: {} },
+    strict: false,
+  });
+  let closed = 0;
+  const discover = async (initial, signal) => {
+    assert.equal(initial, flow);
+    const tools = [schema("ohana_load")];
+    return {
+      tools,
+      has: (name) => tools.some((t) => t.name === name),
+      async call(id, fn, revision) {
+        signal.throwIfAborted();
+        calls.push([id, fn.name, JSON.parse(fn.arguments), revision]);
+        if (fn.name === "ohana_load") {
+          tools.push(schema("ohana_example_trace"));
+          return { output: '{"ok":true,"instructions":{"example":"guide"}}' };
+        }
+        return {
+          output: [
+            { type: "input_text", text: '{"ok":true,"count":2}' },
+            { type: "input_image", image_url: "data:image/png;base64,pixels" },
+          ],
+        };
+      },
+      close() {
+        closed++;
+      },
+    };
+  };
+  return { calls, discover, closed: () => closed };
+}
+
+test("an app already open can discover a new Hax skill and continue with desktop", async () => {
+  const reg = registry();
+  const load = device("ohana_load", { skills: ["example"] });
+  const trace = device("ohana_example_trace", { value: 7 }, "draw");
+  const { options, network } = fixture(
+    reply(load),
+    reply(trace),
+    reply(tool({ action: "click", x: 400, y: 300, effect: "none" }, "tap")),
+    done(),
+  );
+  let n = 0;
+  const run = async (...args) => {
+    const result = await options.run(...args);
+    result.screen.app = "ink";
+    result.screen.revision = "rev" + ++n;
+    return result;
+  };
+  const goal = "여기에 더해 줘";
+  const turn = { ...options, text: goal, discover: reg.discover, run };
+  assert.equal(await submit(turn), "answered");
+  assert.equal(reg.closed(), 1);
+  const [first, second, third, fourth] = network.map((r) => JSON.parse(r.body));
+  assert.equal(first.input[0].content[0].text, goal);
+  assert.match(first.instructions, /ohana_load/);
+  assert.doesNotMatch(first.instructions, /ohana_example_trace|ohana_ink_draw/);
+  assert.deepEqual(first.tools.map((t) => t.name), ["desktop", "ohana_load"]);
+  assert.equal(second.tools.at(-1).name, "ohana_example_trace");
+  assert.equal(second.input.at(-2).call_id, "index");
+  assert.match(second.input.at(-2).output, /guide/);
+  assert.equal(third.input.at(-2).call_id, "draw");
+  assert.equal(third.input.at(-2).output[1].type, "input_image");
+  assert.match(third.input.at(-1).content.at(-1).image_url, /shot3/);
+  assert.doesNotMatch(JSON.stringify(fourth), /pixels|shot3/);
+  assert.deepEqual(reg.calls, [
+    ["index", "ohana_load", { skills: ["example"] }, "rev1"],
+    ["draw", "ohana_example_trace", { value: 7 }, "rev2"],
+  ]);
+  await submit(turn);
+  assert.equal(JSON.parse(network.at(-1).body).tools.length, 2);
+  assert.equal(reg.closed(), 2);
+});
+
+test("the skill guide's browser ID and desktop alias open the same target", async () => {
+  for (const name of ["internet", "browser"]) {
+    const reg = registry();
+    const { options, calls } = fixture(
+      reply(device("ohana_load", { skills: ["apps"] })),
+      reply(tool({ ...action, text: name })),
+      done(),
+    );
+    assert.equal(await submit({ ...options, discover: reg.discover }), "answered");
+    const writes = calls.filter((cmd) => cmd.view);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].steps[0].app, "internet");
+  }
+});
+
+test("a partially delivered gesture stops the turn before any further request", async () => {
+  const { options, network } = fixture(
+    reply(device("ohana_input_hold", { x: 100, y: 240 })),
+    reply(tool()),
+  );
+  const discover = async () => ({
+    tools: [],
+    has: () => true,
+    call: async () => ({ stopped: "unknown" }),
+    close() {},
+  });
+  assert.equal(await submit({ ...options, discover }), "unknown");
+  assert.equal(network.length, 1);
+});
+
+test("unloaded, mixed and repeated device calls have no side effects", async () => {
+  const load = device("ohana_load", { skills: ["example"] });
+  const trace = device("ohana_example_trace", {});
+  for (const [expected, ...responses] of [
+    [0, reply(trace)],
+    [0, reply(device("bash", {}))],
+    [0, reply(load, trace)],
+    [1, reply(load), reply(trace)],
+    [1, reply(load), reply(tool(), trace)],
+  ]) {
+    const reg = registry();
+    const { options, calls } = fixture(...responses);
+    assert.notEqual(await submit({ ...options, discover: reg.discover }), "answered");
+    assert.equal(reg.calls.length, expected);
+    assert.equal(reg.closed(), 1);
+    assert.ok(calls.every((cmd) => !cmd.view));
+  }
+});
+
+test("device gestures respect read-only screens and reserved strips", async () => {
+  for (const [app, y] of [
+    ["ink", 30],
+    ["ink", 1196],
+    ["settings", 300],
+    ["internet", 300],
+  ]) {
+    const { options } = fixture(reply(device("ohana_input_hold", { x: 50, y })));
+    let invoked = false;
+    const status = await submit({
+      ...options,
+      run: async (...args) => {
+        const frame = await options.run(...args);
+        frame.screen.app = app;
+        return frame;
+      },
+      discover: async () => ({
+        tools: [],
+        has: () => true,
+        close() {},
+        async call() {
+          invoked = true;
+        },
+      }),
+    });
+    assert.equal(status, "unsupported");
+    assert.equal(invoked, false);
+  }
 });

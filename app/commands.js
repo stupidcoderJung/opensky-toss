@@ -457,7 +457,7 @@ function referenceStep(steps) {
   return step;
 }
 function modelSteps(steps, client, binding) {
-  if (!referenceStep(steps)) return validateModel(steps);
+  if (!referenceStep(steps)) return validateModel(steps, client?.openTarget);
   if (!supportsReferences(client) || typeof binding !== "function")
     throw Error("Unsupported action");
   return steps;
@@ -491,7 +491,7 @@ function modelTool(client, zoomInstructions = "") {
     },
   };
 }
-function validate(steps) {
+function validate(steps, openTarget) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
     throw new InvalidStepCount(
       `Expected 1–${maxSteps} actions`,
@@ -521,8 +521,8 @@ function validate(steps) {
         "open, type, press and label need text, up to 5000 characters.",
       );
     if (a === "open") {
-      const name = appName(s.text);
-      if (!appNames.includes(name))
+      const name = openTarget ? openTarget(s.text) : appName(s.text);
+      if (openTarget ? !name : !appNames.includes(name))
         throw new UnsupportedCommand("Unsupported app", openHint);
       s.text = name;
     }
@@ -585,8 +585,8 @@ function nextLook(steps) {
 }
 // Only model tool calls must declare an effect. Opensky's own commands
 // are checked locally without a model supplying their consequences.
-function validateModel(steps) {
-  validate(steps);
+function validateModel(steps, openTarget) {
+  validate(steps, openTarget);
   if (steps.some((step) => !effects.includes(step.effect)))
     throw new InvalidEffect("The model sent an invalid response.");
   // A click without a place lands wherever the person's mouse is. If it names
