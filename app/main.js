@@ -33,7 +33,7 @@ const tablet =
   process.env.OPENSKY_TOSS_SETUP === "1" &&
   !waylandOnly;
 const flowerVoice = tablet && process.argv.includes("--toss-voice");
-let flowerIdle, flowerKey = "";
+let flowerIdle, flowerStore, flowerKey = "", flowerRestoreFailed = false;
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
 if (waylandOnly && !wayland) {
@@ -1090,7 +1090,7 @@ function settings() {
   const loginStatus = login.status();
   const connection = provider();
   return {
-    tablet, flowerVoice,
+    tablet, flowerVoice, flowerRestoreFailed, flowerSaved: !!flowerKey,
     version: app.getVersion(),
     packaged: app.isPackaged,
     automaticUpdates: config.automaticUpdates !== false,
@@ -1332,7 +1332,12 @@ handle("connect", async (choice) => {
     const revision = keyRevision;
     await checkKey(connection, model, key);
     if (request !== connectionRequest || win.isDestroyed() || revision !== keyRevision) return null;
-    // No system keyring on this tablet. Never persist or export the session key.
+    try {
+      flowerStore.save(key);
+    } catch {
+      throw Error("본체에 키를 저장하지 못했습니다. 저장 공간과 파일 상태를 확인해 주세요.");
+    }
+    flowerRestoreFailed = false;
     flowerKey = key;
     return settings();
   }
@@ -4918,6 +4923,12 @@ else
     bar.once("ready-to-show", () => {
       barReady = true;
       if (flowerVoice) {
+        try {
+          flowerStore = require("./toss-credential").credential(require("node:os").userInfo().homedir);
+          flowerKey = flowerStore.load();
+        } catch {
+          flowerRestoreFailed = true;
+        }
         flowerIdle = require("./toss-voice").start({
           configured: () => !!flowerKey,
           key: () => flowerKey,

@@ -878,7 +878,11 @@ const screens = {
     show(
       copy(
         prefs.flowerVoice ? "OpenAI 음성 인식 연결" : tr("Paste your API key"),
-        prefs.flowerVoice ? "프로젝트 API 키를 입력하세요. 키는 현재 실행 중인 Opensky에서만 사용하며 종료하면 사라집니다." : tr(
+        prefs.flowerVoice ? (prefs.flowerRestoreFailed
+          ? "저장한 키를 불러오지 못했습니다. 파일을 복구하거나 새 키를 연결하세요."
+          : prefs.flowerSaved
+            ? "본체에 키가 저장되어 있습니다. 새 키를 연결하면 교체됩니다."
+            : "연결한 키는 본체에 암호화해 저장하며 업데이트 후에도 자동으로 불러옵니다.") : tr(
           "Opensky works out who it’s from and suggests a model. You’ll find more in Settings.",
         ),
         true,

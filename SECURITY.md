@@ -249,6 +249,8 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 
 ## Where keys and settings live
 
+- The separate Toss flower worker (`--toss-voice`) runs without a keyring. It stores a verified OpenAI voice key in `~/.local/share/ohana/opensky/voice.enc` using AES-256-GCM with a fresh nonce and a random wrapping key at `~/.config/ohana/opensky/voice.wrap`. Both are owner-only files under the Linux account home, outside the replaceable Electron profile. This protects a copy of the encrypted record alone. Anyone with both files, including processes running as this user or root, can recover the key. Exclude both from releases and shared backups. To forget the connection, stop the worker and remove both files. Revocation at the provider is separate.
+
 - Opensky ships without provider keys. It encrypts saved keys with Electron’s `safeStorage`. On Linux, it won’t save a key if the only available backend is `basic_text`. You can also use [environment variables](README.md#choose-a-connection). A key you enter in Opensky while such a variable is set replaces it for that service. The preferences file remembers for which service, not which key.
 - On startup, Opensky keeps its provider credentials in the main process and removes variables ending in `_API_KEY` from the environment it passes to other apps. This leaves your shell unchanged. If an app needs its own key, launch it separately.
 - Both OpenRouter connections use the same key. Removing it affects both. TrustedRouter, Vercel AI Gateway, DeepSeek, Google and OpenAI each have their own key.
