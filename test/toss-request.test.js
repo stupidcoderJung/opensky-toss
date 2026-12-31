@@ -18,11 +18,12 @@ const done = () =>
     type: "message",
     content: [{ type: "output_text", text: "완료했습니다." }],
   });
-function fixture(...responses) {
+const fixture = (...responses) => onScreen("home", ...responses);
+function onScreen(app, ...responses) {
   const calls = [],
-    network = [];
-  let n = 0,
-    app = "home";
+    network = [],
+    controls = [];
+  let n = 0;
   const run = async (cmd, signal, expectedFlow) => {
     assert.equal(signal.aborted, false);
     assert.equal(expectedFlow, flow);
@@ -34,11 +35,16 @@ function fixture(...responses) {
         screen: {
           app,
           panel: "closed",
-          controls: [],
+          controls,
           labels: ["private label"],
         },
         view: "view" + n,
-        image: { path: "shot" + n },
+        image: {
+          path: "shot" + n,
+          app,
+          masked: app === "camera",
+          local_only: false,
+        },
       };
     }
     assert.equal(cmd.view, "view" + n);
@@ -57,7 +63,7 @@ function fixture(...responses) {
       return responses.shift() || done();
     },
   };
-  return { calls, network, options };
+  return { calls, network, options, controls };
 }
 test("Opensky's original loop sends the latest image, tool receipt and reasoning in order", async () => {
   const reasoning = { type: "reasoning", id: "r", summary: [] };
@@ -115,6 +121,105 @@ test("a new website can be chosen without an app or phrase mapping", async () =>
     { action: "open", app: url, effect: "none" },
   ]);
 });
+
+test("a request about the current page starts with its existing tab", async () => {
+  const { options, calls, network } = onScreen("internet");
+  const goal = "이 페이지를 요약해 줘";
+  assert.equal(await submit({ ...options, text: goal }), "answered");
+  const payload = JSON.parse(network[0].body);
+  assert.match(payload.instructions, /current page/i);
+  assert.match(payload.instructions, /do not search/i);
+  assert.equal(payload.input[0].content[0].text, goal);
+  assert.match(payload.input[0].content[1].text, /"app":"internet"/);
+  assert.deepEqual(
+    calls.map((c) => c.steps[0].action),
+    ["screenshot"],
+  );
+});
+
+test("a masked camera or idle assistant allows observation and returning home", async () => {
+  for (const app of ["camera", "assistant"]) {
+    const { options, network, controls } = onScreen(
+      app,
+      reply(tool({ ...action, text: "home" })),
+    );
+    controls.push({
+      ref: "c1",
+      enabled: true,
+      name: "private control",
+      bounds: [30, 200, 80, 80],
+    });
+    const reg = registry();
+    assert.equal(
+      await submit({ ...options, discover: reg.discover }),
+      "verified",
+    );
+    const payload = JSON.parse(network[0].body);
+    assert.ok(payload.input[0].content[1].text.includes('"app":"' + app + '"'));
+    assert.match(payload.input[0].content.at(-1).image_url, /shot1$/);
+    assert.doesNotMatch(network[0].body, /private control/);
+    assert.deepEqual(
+      payload.tools.map((t) => t.name),
+      ["desktop"],
+    );
+    assert.match(network[1].body, /ohana_load/);
+  }
+});
+
+test("camera and assistant reject desktop input and device tools", async () => {
+  for (const app of ["camera", "assistant"]) {
+    const reg = registry();
+    for (const call of [
+      tool({ action: "click", effect: "none", x: 300, y: 400 }),
+      tool({ action: "click_control", effect: "none", ref: "c1" }),
+      tool(action),
+      device("ohana_load", { skills: ["example"] }),
+    ]) {
+      const f = onScreen(app, reply(call));
+      await submit({ ...f.options, discover: reg.discover });
+      assert.equal(f.network.length, 1);
+      assert.equal(f.calls.length, 1);
+    }
+    assert.deepEqual(reg.calls, []);
+  }
+});
+
+test("restricted origins require the shell's exact capture flags", async () => {
+  for (const [app, override] of [
+    ["camera", { masked: false }],
+    ["camera", { masked: undefined }],
+    ["camera", { local_only: true }],
+    ["camera", { app: "assistant" }],
+    ["assistant", { masked: true }],
+    ["settings", { masked: true }],
+  ]) {
+    const { options, network } = onScreen(app);
+    const run = async (...args) => {
+      const result = await options.run(...args);
+      Object.assign(result.image, override);
+      return result;
+    };
+    assert.equal(await submit({ ...options, run }), "changed");
+    assert.equal(network.length, 0);
+  }
+});
+
+test("camera and assistant cannot be entered midway through another request", async () => {
+  for (const app of ["camera", "assistant"]) {
+    const click = { action: "click", effect: "none", x: 300, y: 400 };
+    const f = onScreen(app, reply(tool(click)));
+    const run = async (...args) => {
+      const result = await f.options.run(...args);
+      if (f.calls.length === 1) {
+        result.screen.app = "home";
+        result.image = { path: "initial" };
+      }
+      return result;
+    };
+    assert.equal(await submit({ ...f.options, run }), "changed");
+    assert.equal(f.network.length, 1);
+  }
+});
 test("only a complete single supported step may reach the driver", async () => {
   for (const r of [
     reply(tool(), tool()),
@@ -124,6 +229,8 @@ test("only a complete single supported step may reach the driver", async () => {
     reply({ type: "message", content: [] }, tool()),
     reply(tool({ ...action, effect: "delete" })),
     reply(tool({ ...action, extra: 123 })),
+    reply(tool({ ...action, text: "camera" })),
+    reply(tool({ ...action, text: "assistant" })),
     reply(tool({ ...action, text: "file:///etc/passwd" })),
     reply(tool({ ...action, text: "https://user:pass@example.com/" })),
     reply({

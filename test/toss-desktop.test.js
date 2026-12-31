@@ -62,6 +62,27 @@ test("a control reference is bound once and maps to the center of the control", 
   assert.equal(effects.length, 1);
 });
 
+test("assistant is readable in place but never an open or touch target", async () => {
+  const { screen, observe, run, effects } = fixture();
+  screen.app = "assistant";
+  const { view } = await observe();
+  assert.ok(view);
+  assert.equal(
+    (await run(request("open", { app: "assistant" }, view))).ok,
+    false,
+  );
+  assert.equal((await run(request("tap", { x: 500, y: 500 }, view))).ok, false);
+  const next = await observe();
+  const open = request("open", { app: "calculator" }, next.view);
+  assert.equal((await run(open)).ok, false);
+  assert.deepEqual(effects, []);
+  screen.keyboard.active = true;
+  assert.equal((await observe()).ok, false);
+  screen.keyboard.active = false;
+  const before = await observe();
+  assert.equal((await run(request("home", {}, before.view))).screen.app, "home");
+});
+
 test("normalized coordinates include the bottom right pixel", async () => {
   const { observe, run, effects } = fixture();
   const { view } = await observe();

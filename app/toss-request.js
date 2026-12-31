@@ -15,9 +15,11 @@ const {
 const { openSkills } = require("./toss-skills");
 const { nativeApps } = require("./toss-desktop");
 
-// The local CLI can also open the camera preview. It is not a model target.
+// Only the person can start a request on these screens. The local CLI
+// already supports opening the camera. Neither is a model launch target.
+const originOnly = new Set(["camera", "assistant"]);
 const targets = [
-  ...nativeApps.filter((app) => app !== "camera"),
+  ...nativeApps.filter((app) => !originOnly.has(app)),
   "browser",
   "internet",
 ];
@@ -41,7 +43,8 @@ const instructions = (skills) =>
   desktopRules(
     "O-Hana Linux, an 800×1280 portrait touchscreen",
     `For desktop only, use exactly ONE step in steps. click taps x,y on the full image. Prefer click_control for a named native control. Never touch your own status bar, flower or the system strip.
-Open one of ${targets.join(", ")} or give open a complete public HTTPS URL. For a web task, go directly to the appropriate public page, including a site search URL when useful. Use the user's request for search terms. Never invent a content ID or put screen text or private data into a URL. From an app, open home before switching apps. Settings, files and system are view only.
+Start with the visible app and its existing work. Resolve references to what is here or on the current page from the latest screen. For a question about it, answer from that screen. Do not search, open a new tab or leave the page unless the request requires it.
+Open one of ${targets.join(", ")} or give open a complete public HTTPS URL. When a new page is needed, go directly to the appropriate public page, including a site search URL when useful. Use the user's request for search terms. Never invent a content ID or put screen text or private data into a URL. From an app, open home before switching apps. Settings, files and system are view only. On camera or assistant, you may only answer, wait or open home. The camera preview is hidden.
 In the browser, type replaces the focused search/text field. press enter submits a search, escape hides the keyboard. Use swipe only inside the browser content. Choose the visible region to move. Keep integer finger start x1,y1 and end x2,y2 inside swipe_bounds [left,top,right,bottom] on the normalized full image. Move at least 32 px on the 800×1280 display over duration_ms from 100 to 1200. Move your finger up to see content below or left to see content to the right. Check the new screen before acting again. Use wait when the screen is still loading.
 Continue until the original request is satisfied or a concrete obstacle prevents it. A search result is an intermediate step when asked to open or play something. Choose a suitable visible non-ad result yourself and click it. Prefer regular videos over short clips unless requested. A preview or an ad does not establish playback. Check the latest screen and playback observation. If the selected video is paused, tap its play control. Leave it playing. Answer briefly in Korean.`,
     "Stop and explain before payment, deletion, running commands, sending, publishing, moving files or granting consent. Use effect none only for permitted desktop actions. Never sign in, submit a form other than search, or change accounts or permissions.",
@@ -52,11 +55,12 @@ Continue until the original request is satisfied or a concrete obstacle prevents
 class Tablet extends OpenAI {
   payload(messages) {
     const body = super.payload(messages, false, false);
-    body.instructions = instructions(this.skills);
+    const skills = !this.originOnly && this.skills;
+    body.instructions = instructions(skills);
     if (this.resuming)
       body.instructions +=
         "\nCarry on after the user paused. Check the new screen and previous tool results first. Do not repeat completed actions.";
-    if (this.skills) body.tools.push(...this.skills.tools);
+    if (skills) body.tools.push(...skills.tools);
     const [tool] = body.tools;
     // modelTool constructs a per-client schema when control refs are enabled.
     const steps = tool.parameters.properties.steps;
@@ -119,13 +123,28 @@ class Tablet extends OpenAI {
   }
 }
 
+function allowedFrame(view, previousApp) {
+  if (!view?.ok || !view.view || !view.image || view.screen?.panel !== "closed")
+    return false;
+  const { app } = view.screen;
+  const { image } = view;
+  if (!originOnly.has(app)) return targets.includes(app) && !image.masked;
+  // O-Hana blackens the preview in screen.capture. Require that exact
+  // camera mask and never accept a diagnostic frame or a password mask.
+  return (
+    (!previousApp || previousApp === app) &&
+    image.app === app &&
+    image.local_only === false &&
+    image.masked === (app === "camera")
+  );
+}
+
 // Only consume an owner-only screenshot made by this session's compositor.
 async function loadImage(image) {
   const root = process.env.XDG_RUNTIME_DIR;
   if (
     !root ||
     !image?.path ||
-    image.masked ||
     image.local_only === true ||
     image.scope !== "display" ||
     image.width !== 800 ||
@@ -215,6 +234,7 @@ async function submit({
   if (!key()) return "unconfigured";
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(150000)]);
   let view,
+    previousApp,
     observedAt,
     status = "provider",
     actions = 0,
@@ -253,14 +273,9 @@ async function submit({
         // Only a read may be discarded here, never retry a sent action.
         deadline.throwIfAborted();
         if (gate.expired) return this.frame();
-        if (
-          !view?.ok ||
-          !view.view ||
-          !view.image ||
-          view.screen.panel !== "closed" ||
-          !targets.includes(view.screen.app)
-        )
-          stop("changed");
+        if (!allowedFrame(view, previousApp)) stop("changed");
+        previousApp = view.screen.app;
+        this.originOnly = originOnly.has(previousApp);
         const frame = await load(view.image);
         deadline.throwIfAborted();
         if (gate.expired) return this.frame();
@@ -271,6 +286,7 @@ async function submit({
       },
       async deviceCall({ id, function: fn }) {
         deadline.throwIfAborted();
+        if (this.originOnly) stop("unsupported");
         if (performance.now() - observedAt > 30000) stop("changed");
         if (fn.name.startsWith("ohana_input_")) {
           const { y, y1, y2 } = JSON.parse(fn.arguments);
@@ -293,7 +309,7 @@ async function submit({
       },
       observe() {
         const s = view.screen;
-        const controls = s.controls
+        const controls = (this.originOnly ? [] : s.controls)
           .filter(
             (c) =>
               c.enabled && c.name && c.bounds[1] < 1196 && c.bounds[1] >= 70,
@@ -324,6 +340,8 @@ async function submit({
             await delay(1500, undefined, { signal: deadline });
             return "Waited. Inspect the new display.";
           }
+          if (originOnly.has(app) && command.app !== "home")
+            stop("unsupported");
           if (step.action === "open" && previous === command.app)
             stop("unknown");
           previous = step.action === "open" ? command.app : null;
