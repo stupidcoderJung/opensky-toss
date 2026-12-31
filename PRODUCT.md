@@ -162,6 +162,8 @@ An AI behind an API key or your own server can also correct a reply that was cut
 
 ## Setup
 
+The O-Hana Desktop Driver runs in the [Toss flower worker](docs/toss.md#o-hana-desktop-driver). A local client can inspect the focused native screen, request a masked capture, open a native app, tap a point or choose a visible control. Every write consumes one view. Changing the target or taking over stops the sequence. This first version accepts explicit local commands only. Voice and text still produce a draft.
+
 The O-Hana flower voice worker remembers a verified OpenAI voice connection across app restarts and upgrades that preserve the account home. Replacing it requires another successful check. Restoring the connection leaves listening off until the user enables it.
 
 On the [Toss ARM64 kiosk](docs/toss.md), first-run setup offers function keys for typing without voice, deferring the AI and leaving permissions off. The optional practice stays in the setup window. Only **Start using Opensky** completes setup in this mode. The portrait conversation screen reuses the provider settings and command handler. It keeps a scrollable list in memory, labels local information separately and docks a Korean and English keyboard below the prompt. Home or F10 exits this app instance, including its setup and overlay windows.

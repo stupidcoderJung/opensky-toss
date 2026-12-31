@@ -260,6 +260,10 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 
 ## Linux permissions
 
+The optional Toss flower driver accepts one local command per connection on `$OHANA_SOCK.desktop` inside the user's private runtime directory. Only enable it for an explicitly configured O-Hana session. Programs running as the same user can read the active native screen and issue taps, just as with the local O-Hana CLI. This endpoint is for trusted local automation. It is not a model approval mechanism. Renderer, voice and model input are not routed there.
+
+The worker uses a fixed CLI path and argument array, with only the explicit O-Hana socket and locale in the child's environment. No shell evaluates screen text. A new observation replaces the previous view. Views expire in 30 seconds. Actions check the shell instance, manual input flow, focus, keyboard, revision and control before dispatch. Interrupted actions are not replayed. O-Hana stores action receipts and removes temporary screen captures after 120 seconds or normal shutdown. The driver does not upload images, send screen data to providers or access API keys.
+
 On Linux, people could already run a Whisper server of their own before the download included one. If you set up Opensky in 0.9.20 or earlier, it looks for that server at `127.0.0.1` on port 8178 whenever it needs speech, and uses it while it answers. A new setup never looks for another server. Only `OPENSKY_WHISPER_PORT` replaces the included one. The check sends no audio and follows no redirects. A build without the speech program checks the same address when you reach the microphone step and when you come back from the voice guide, and starts no microphone.
 
 On GNOME with Wayland, Opensky uses the desktop portal. GNOME asks first and shows an indicator while sharing is on. Stop ends the sharing session, and only a new command or voice session starts another. The helper reads the one screen GNOME hands over, straight from PipeWire. If that screen goes away, sharing ends. It never moves on to another source, such as a camera.

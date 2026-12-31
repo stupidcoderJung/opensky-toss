@@ -4929,6 +4929,8 @@ else
         } catch {
           flowerRestoreFailed = true;
         }
+        const desktopServer = require("./toss-desktop").start();
+        if (desktopServer) app.once("will-quit", () => desktopServer.close());
         flowerIdle = require("./toss-voice").start({
           configured: () => !!flowerKey,
           key: () => flowerKey,

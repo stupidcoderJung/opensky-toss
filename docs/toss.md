@@ -46,3 +46,19 @@ journalctl --user -b -u opensky-toss -o cat | grep -E '^Toss setup: [a-z]+$'
 가상 키보드가 늦게 등록되면 호스트에서 성공을 출력해도 앱까지 전달되지 않을 수 있다. 화면과 단계 로그가 일치해야 다음으로 진행한다. Weston에서 장치가 열리기 전에 사라진 경우 실기기 검증에서는 공통 파일을 그대로 두고 임시 사본에서 생성 후 대기를 1.5초, 제거 전 대기를 0.4초로 늘렸다. 키를 묶거나 자동으로 반복하지 않는다.
 
 입력창이 떠도 AI 연결, 마이크, 화면 읽기, 데스크톱 조작은 별도 기능이다. Weston에서의 화면 제어는 이 설정으로 활성화되지 않는다.
+
+## O-Hana Desktop Driver
+
+위 모바일 대화 앱과 별도로, 오하나 개발판 셸에서 시작한 `--toss-voice` 프로세스에서만 동작한다. 셸은 실행할 때 같은 빌드의 CLI 절대 경로 `OHANA_DESKTOP_CLI`, 현재 사용자의 런타임 디렉터리 바로 아래에 있는 `OHANA_SOCK`, 현재 인스턴스의 `OHANA_DESKTOP_FLOW`를 제공한다. 드라이버를 사용하지 않는 환경에서는 기존 음성 처리가 유지된다.
+
+본체의 포크 디렉터리에서 현재 세션의 소켓을 명시한다. 로컬 클라이언트는 요청 하나를 보내며 제어 처리는 계속 실행 중인 Electron 프로세스에서 한다.
+
+```sh
+export OHANA_SOCK="$XDG_RUNTIME_DIR/flower.sock"
+printf '%s\n' '{"steps":[{"action":"observe","effect":"none"}]}' |
+    ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron scripts/toss-desktop.js
+```
+
+- 읽기 동작은 `observe`와 `screenshot`이다. 응답의 `screen`에는 논리 픽셀 단위의 버튼 영역과 글자가 있다. `screenshot`은 추가로 임시 PNG의 로컬 경로를 `image.path`에 돌려준다.
+- 한 요청에 한 동작만 넣고, 변경 시 최상위 `view`에 직전 응답의 값을 넣는다. 예를 들어 `{"view":"<직전 값>","steps":[{"action":"open","app":"calculator","effect":"none"}]}`을 보낸다. `home`은 추가 인자가 없다. `tap`의 `x`, `y`는 각각 0~1000 정수다. `click_control`의 `ref`는 직전 화면 버튼의 일회성 식별자다.
+- 지원하는 앱은 home, calendar, stopwatch, calculator, ink, files, system, settings, camera다. 웹 본문과 별도 창, 키보드 입력 중인 화면, 대기 화면은 이 단계의 대상에서 제외한다. 앱 전환 결과는 `verified`, 합성 터치 전달은 `delivered`다. 변경 후 응답의 새 화면을 확인한다. `outcome_unknown`이면 해당 세션의 CLI에서 `result ID`로 확인하고 같은 버튼을 자동으로 누르지 않는다.
