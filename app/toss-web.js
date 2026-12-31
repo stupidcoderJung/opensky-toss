@@ -144,16 +144,60 @@ async function openWeb(call, app, guard, signal, web) {
   };
 }
 
+const swipeFields = ["x1", "y1", "x2", "y2", "duration_ms"];
+const pixel = (n, size) => Math.min(size - 1, Math.floor((n * size) / 1000));
+
+// The whole straight path must stay in the browser and outside system controls.
+function swipePixels(step) {
+  const { x1, y1, x2, y2, duration_ms } = step;
+  if (
+    ![x1, x2, y1, y2].every((n) => Number.isInteger(n) && n >= 0 && n <= 1000) ||
+    [y1, y2].some((y) => y < 55 || y >= 934) ||
+    !Number.isInteger(duration_ms) ||
+    duration_ms < 100 ||
+    duration_ms > 1200
+  )
+    return;
+  const x = pixel(x1, 800),
+    y = pixel(y1, 1280);
+  const endX = pixel(x2, 800),
+    endY = pixel(y2, 1280);
+  if (Math.hypot(endX - x, endY - y) < 32) return;
+  return [x, y, endX, endY, duration_ms];
+}
+
+function inside(viewport, x, y) {
+  if (
+    !Array.isArray(viewport) ||
+    viewport.length !== 4 ||
+    !viewport.every(Number.isInteger)
+  )
+    return false;
+  const [left, top, width, height] = viewport;
+  return x >= left && x < left + width && y >= top && y < top + height;
+}
+
 async function webInput(call, step, screen, guard, signal) {
   const { action } = step;
-  if (action === "tap") {
-    const x = Math.min(799, Math.floor(step.x * 0.8)),
-      y = Math.min(1279, Math.floor(step.y * 1.28));
-    const [left, top, w, h] = screen.viewport;
-    if (x < left || x >= left + w || y < top || y >= top + h)
-      throw Error("Outside viewport");
-    const reply = await call("input.tap", [String(x), String(y)], guard);
-    if (!reply.dispatched) throw Error("Tap not confirmed");
+  if (action === "tap" || action === "swipe") {
+    // A second DOM read would invalidate the captured display revision.
+    const args =
+      action === "swipe"
+        ? swipePixels(step)
+        : [pixel(step.x, 800), pixel(step.y, 1280)];
+    if (
+      !args ||
+      !inside(screen.viewport, args[0], args[1]) ||
+      (action === "swipe" && !inside(screen.viewport, args[2], args[3]))
+    )
+      return { ok: false, reason: "outside_viewport" };
+    signal?.throwIfAborted();
+    const reply = await call(
+      action === "swipe" ? "input.swipe" : "input.tap",
+      args.map(String),
+      guard,
+    );
+    if (reply.dispatched !== true) throw Error("Touch not confirmed");
   } else if (action === "press" && step.text === "escape") {
     await call("web.keyboard", ["dismiss"], guard);
   } else {
@@ -166,29 +210,35 @@ async function webInput(call, step, screen, guard, signal) {
       throw Error("Changed document");
     const bound = { ...guard, revision: initial.revision };
     signal?.throwIfAborted();
-    if (action === "scroll") await call("web.scroll", [String(step.dy)], bound);
-    else {
-      const field = initial.data.elements.find(
-        (e) =>
-          e.focused &&
-          e.enabled &&
-          !e.protected &&
-          e.tag === "input" &&
-          ["search", "text"].includes(e.type),
-      );
-      if (!field) throw Error("No text input");
-      if (action === "type")
-        await call("web.fill", [String(field.id), step.text], bound);
-      else if (
-        action === "press" &&
-        step.text === "enter" &&
-        field.type === "search"
-      )
-        await call("web.keyboard", ["key", "Return"], bound);
-      else throw Error("Unsupported input");
-    }
+    const field = initial.data.elements.find(
+      (e) =>
+        e.focused &&
+        e.enabled &&
+        !e.protected &&
+        e.tag === "input" &&
+        ["search", "text"].includes(e.type),
+    );
+    if (!field) throw Error("No text input");
+    if (action === "type")
+      await call("web.fill", [String(field.id), step.text], bound);
+    else if (
+      action === "press" &&
+      step.text === "enter" &&
+      field.type === "search"
+    )
+      await call("web.keyboard", ["key", "Return"], bound);
+    else throw Error("Unsupported input");
   }
   return { ok: true, status: "delivered", id: guard.id };
 }
 
-module.exports = { captureWeb, webInput, openWeb, publicURL, active };
+module.exports = {
+  captureWeb,
+  webInput,
+  openWeb,
+  publicURL,
+  active,
+  pixel,
+  swipeFields,
+  swipePixels,
+};

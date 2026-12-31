@@ -11,6 +11,9 @@ const {
   captureWeb,
   publicURL,
   active,
+  pixel,
+  swipeFields,
+  swipePixels,
 } = require("./toss-web");
 const exec = promisify(execFile);
 
@@ -33,12 +36,11 @@ const fields = new Map([
   ["tap", ["x", "y"]],
   ["type", ["text"]],
   ["press", ["text"]],
-  ["scroll", ["dy"]],
+  ["swipe", swipeFields],
   ["click_control", ["ref"]],
 ]);
 const failure = (reason) => ({ ok: false, reason });
 const coordinate = (x) => Number.isInteger(x) && x >= 0 && x <= 1000;
-const pixel = (n, size) => Math.min(size - 1, Math.floor((n * size) / 1000));
 function valid(request) {
   if (
     !request ||
@@ -73,10 +75,8 @@ function valid(request) {
       );
     case "press":
       return ["enter", "escape"].includes(step.text);
-    case "scroll":
-      return (
-        Number.isInteger(step.dy) && step.dy !== 0 && Math.abs(step.dy) <= 3000
-      );
+    case "swipe":
+      return !!swipePixels(step);
     case "tap":
       return coordinate(step.x) && coordinate(step.y);
     case "click_control":
@@ -182,6 +182,7 @@ function desktop(epoch, call) {
       revision: s.revision,
       controls,
       captured: !!image,
+      viewport: image?.viewport?.slice(),
       at: performance.now(),
     };
     return { view, screen: { ...s, controls } };
@@ -249,6 +250,10 @@ function desktop(epoch, call) {
       if (web) {
         if (
           !previous.captured ||
+          (action === "swipe" &&
+            (!Array.isArray(previous.viewport) ||
+              previous.viewport.length !== 4 ||
+              previous.viewport.some((v, i) => v !== s.viewport?.[i]))) ||
           action === "click_control" ||
           (app && app !== "home")
         )
@@ -263,7 +268,7 @@ function desktop(epoch, call) {
         }
         return await webInput(call, step, s, { id, flow, revision }, signal);
       }
-      if (["type", "press", "scroll"].includes(action))
+      if (["type", "press", "swipe"].includes(action))
         return failure("unsupported");
       let args;
       if (app) args = [app];

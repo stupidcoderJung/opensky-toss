@@ -87,12 +87,18 @@ test("Opensky's original loop sends the latest image, tool receipt and reasoning
     "click",
     "type",
     "press",
-    "scroll",
+    "swipe",
     "open",
     "wait",
     "click_control",
   ])
     assert.ok(actions.includes(name));
+  assert.doesNotMatch(first.instructions, /scroll|\bdy\b/i);
+  assert.ok(!actions.includes("scroll"));
+  const props = first.tools[0].parameters.properties.steps.items.properties;
+  assert.ok(!Object.hasOwn(props, "dy"));
+  for (const field of ["x1", "y1", "x2", "y2", "duration_ms"])
+    assert.equal(props[field].type, "integer");
   assert.equal(first.input[0].content[0].text, text);
   assert.match(first.input[0].content.at(-1).image_url, /shot1$/);
   assert.deepEqual(second.input[1], reasoning);
@@ -219,6 +225,43 @@ test("web navigation is not a verified outcome and the planner can choose a poin
     );
     if (network.length > 2)
       assert.deepEqual(calls[3].steps, [{ ...click, action: "tap" }]);
+  }
+});
+
+test("the tablet accepts one finger swipe, then shows a fresh frame", async () => {
+  const step = {
+    action: "swipe",
+    effect: "none",
+    x1: 450,
+    y1: 700,
+    x2: 450,
+    y2: 350,
+    duration_ms: 320,
+  };
+  const inBrowser = (run) => async (...args) => {
+    const result = await run(...args);
+    result.screen.app = "internet";
+    return result;
+  };
+  const { options, calls, network } = fixture(reply(tool(step)), done());
+  assert.equal(await submit({ ...options, run: inBrowser(options.run) }), "answered");
+  assert.deepEqual(
+    calls.map((c) => c.steps[0].action),
+    ["screenshot", "swipe", "screenshot"],
+  );
+  assert.deepEqual(calls[1].steps, [step]);
+  assert.match(network[1].body, /shot2/);
+  const { validate, tool: original } = require("../app/commands");
+  assert.throws(() => validate([step]));
+  assert.ok(original.parameters.properties.steps.items.properties.dy);
+  for (const bad of [
+    { ...step, dy: 400 },
+    { ...step, duration_ms: 1 },
+    { action: "scroll", dy: 400, effect: "none" },
+  ]) {
+    const rejected = fixture(reply(tool(bad)));
+    await submit({ ...rejected.options, run: inBrowser(rejected.options.run) });
+    assert.equal(rejected.calls.filter((c) => c.view).length, 0);
   }
 });
 
