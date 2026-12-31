@@ -136,7 +136,9 @@ function desktop(epoch, call) {
       state.flow?.split(":")[0] !== epoch ||
       (flow && flow !== state.flow) ||
       state.standby ||
-      (!apps.includes(state.app) && state.app !== "internet")
+      (!apps.includes(state.app) &&
+        state.app !== "internet" &&
+        state.app !== "assistant")
     )
       return null;
     if (state.app === "internet") {
@@ -240,6 +242,9 @@ function desktop(epoch, call) {
       if (revision !== previous.revision) return failure("observation_changed");
       const app = action === "home" ? "home" : step.app;
       const web = s.app === "internet";
+      // Assistant is an observation source. Only returning home is supported.
+      if (s.app === "assistant" && app !== "home")
+        return failure("unsupported");
       if (app === "internet" || publicURL(app)) {
         if (!web && (s.app !== "home" || s.panel !== "closed"))
           return failure("open_home_first");
