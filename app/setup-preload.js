@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer: ipc } = require("electron");
 contextBridge.exposeInMainWorld("sky", {
+  home: () => ipc.send("tablet-home"),
   on: (fn) => {
     ipc.on("setup", (_, name, data) => fn(name, data));
   },

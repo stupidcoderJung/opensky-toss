@@ -162,6 +162,8 @@ An AI behind an API key or your own server can also correct a reply that was cut
 
 ## Setup
 
+On the [Toss ARM64 kiosk](docs/toss.md), first-run setup offers function keys for typing without voice, deferring the AI and leaving permissions off. The optional practice stays in the setup window. Only **Start using Opensky** completes setup in this mode. The portrait conversation screen reuses the provider settings and command handler. It keeps a scrollable list in memory, labels local information separately and docks a Korean and English keyboard below the prompt. Home or F10 exits this app instance, including its setup and overlay windows.
+
 The first few minutes. Setup shows what Opensky does, tries your microphone, helps you choose an AI, turns on what your computer needs to allow, teaches the shortcut and lets you practice three short requests on your own desktop. By the end, you’ve used it for real.
 
 The order matters. Voice comes before the AI, because hearing it work is the moment Opensky makes sense, and it works on Mac and Windows before you’ve signed in to anything.

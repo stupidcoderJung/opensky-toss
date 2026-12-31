@@ -199,6 +199,9 @@ const korean = {
   "Call it from anywhere": "어디서든 불러오세요",
   "Press {keys} together.": "{keys}를 함께 누르세요.",
   "Try it for real": "직접 해 보세요",
+  "Skip practice": "연습 건너뛰기",
+  "On this tablet, setup leaves the desktop untouched.":
+    "이 태블릿에서는 설정 중에 데스크톱을 조작하지 않습니다.",
   "Press Shift+Tab for {button}.":
     "{button} 버튼으로 이동하려면 Shift+Tab을 누르세요.",
   "Follow the panel on your desktop.": "바탕 화면의 안내 패널을 따라 하세요.",
@@ -1293,6 +1296,9 @@ const simplifiedChinese = {
   "Call it from anywhere": "随时随地唤出",
   "Press {keys} together.": "同时按下 {keys}。",
   "Try it for real": "实际试一试",
+  "Skip practice": "跳过练习",
+  "On this tablet, setup leaves the desktop untouched.":
+    "在这台平板电脑上，设置期间不会操作桌面。",
   "Press Shift+Tab for {button}.": "按 Shift+Tab 移到“{button}”按钮。",
   "Follow the panel on your desktop.": "请按照桌面上的面板操作。",
   "Voice through {service}": "通过 {service} 使用语音",
@@ -2369,6 +2375,9 @@ const traditionalChinese = {
   "Call it from anywhere": "隨時隨地叫出",
   "Press {keys} together.": "同時按下 {keys}。",
   "Try it for real": "實際試一試",
+  "Skip practice": "略過練習",
+  "On this tablet, setup leaves the desktop untouched.":
+    "在這台平板電腦上，設定期間不會操作桌面。",
   "Press Shift+Tab for {button}.": "按 Shift+Tab 移到「{button}」按鈕。",
   "Follow the panel on your desktop.": "請依照桌面上的面板操作。",
   "Voice through {service}": "透過 {service} 使用語音",

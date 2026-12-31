@@ -71,6 +71,18 @@ function accessRows() {
   };
   if (prefs.voice) add(tr("Microphone"), tr("To hear you"), mic, "mic");
   if (prefs.platform === "win32") return rows;
+  if (prefs.tablet) {
+    rows.push({
+      off: true,
+      node: row(
+        "화면 읽기 및 제어",
+        "Weston에서는 지원되지 않아요.",
+        tr("Off"),
+        "no",
+      ),
+    });
+    return rows;
+  }
   const action = prefs.platform === "linux" ? "help" : "input";
   add(
     tr("Click and type"),
@@ -222,7 +234,9 @@ const pages = {
       section(
         "access",
         tr("Access"),
-        tr(off ? "Something is off" : "Everything is on"),
+        prefs.tablet
+          ? "화면 제어 미지원 · Weston"
+          : tr(off ? "Something is off" : "Everything is on"),
         { warn: off },
       ),
       section(
@@ -412,7 +426,9 @@ const pages = {
       opens("ChatGPT", tr("Uses the plan you already have"), setup("chatgpt")),
       opens(
         tr("On {computer}", { computer: here() }),
-        tr("Private and free. One 1.9 GB download."),
+        prefs.tablet
+          ? "별도 모델과 실행 환경 필요 · 현재 미검증"
+          : tr("Private and free. One 1.9 GB download."),
         setup("local"),
       ),
       router,
@@ -426,7 +442,11 @@ const pages = {
         tr("On your network or online"),
         setup("server"),
       ),
-      tip(tr("Your current AI stays connected until the new one works.")),
+      tip(
+        prefs.tablet && !prefs.configured
+          ? "현재 연결된 AI가 없어요. 서비스 선택 후 직접 연결해 주세요."
+          : tr("Your current AI stays connected until the new one works."),
+      ),
     ];
   },
   voice() {

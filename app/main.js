@@ -14,10 +14,26 @@ const {
   powerMonitor,
   shell,
 } = require("electron");
+// Receive the home flower before initializing providers, profiles or windows.
+// This acknowledgement only covers delivery to the Opensky main process.
+if (process.platform === "linux" && process.argv.at(-1) === "--toss-flower") {
+  app.whenReady().then(() => {
+    process.stdout.write("opensky:flower:accepted\n", () => app.exit(0));
+  });
+  return;
+}
 // The request must survive failed session detection. Exit before registering
 // provider handlers or loading saved auto-listen preferences on any fallback.
 const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
+const tablet =
+  linux &&
+  process.arch === "arm64" &&
+  process.env.WAYLAND_DISPLAY === "wayland-1" &&
+  process.env.OPENSKY_TOSS_SETUP === "1" &&
+  !waylandOnly;
+const flowerVoice = tablet && process.argv.includes("--toss-voice");
+let flowerIdle, flowerKey = "";
 const driver = linux ? require("./linux").linux() : require("./native");
 const { wayland } = driver;
 if (waylandOnly && !wayland) {
@@ -1074,6 +1090,7 @@ function settings() {
   const loginStatus = login.status();
   const connection = provider();
   return {
+    tablet, flowerVoice,
     version: app.getVersion(),
     packaged: app.isPackaged,
     automaticUpdates: config.automaticUpdates !== false,
@@ -1107,7 +1124,7 @@ function settings() {
     oneWindow: windowOnly.active,
     windowSupported,
     startAtLogin: loginStatus.enabled,
-    startAtLoginAvailable: loginStatus.available,
+    startAtLoginAvailable: !tablet && loginStatus.available,
     startAtLoginError: loginStatus.error,
     startedAtLogin,
     voice: config.voice !== false,
@@ -1207,8 +1224,12 @@ const onboard = (next) => ({
 let keyRevision = 0;
 function remember(step) {
   keyRevision++;
+  if (flowerVoice) return;
   const next = setOption(config, "setupStep", step);
-  write(["practice", "ready"].includes(step) ? onboard(next) : next);
+  // Toss has no live practice bar. Wait for Start using Opensky.
+  const active = !setup.toss && ["practice", "ready"].includes(step);
+  write(active ? onboard(next) : next);
+  if (setup.toss) console.info("Toss setup:", step);
   presence?.refresh();
 }
 handle("setup", async (action, value) => {
@@ -1235,9 +1256,12 @@ handle("setup", async (action, value) => {
   if (action === "quiet") return setup.stopTrial();
   if (action === "showBar") return show();
   if (action === "finish") {
+    if (setup.toss && setup.step !== "ready") return;
     const next = onboard(config);
     delete next.setupStep;
     write(next);
+    if (setup.toss) console.info("Toss setup: finished");
+    setup.toss = false;
     setup.close();
     refreshSettings();
     quietOpen = true;
@@ -1300,6 +1324,18 @@ handle("connect", async (choice) => {
   const { connection, model, key = "", address } = choice || {};
   if (typeof key !== "string" || typeof model !== "string")
     throw Error("Choose a model first.");
+  if (flowerVoice) {
+    const win = setup?.window;
+    if (!win || win.isDestroyed() || connection !== "openai" ||
+        model !== "gpt-transcribe" || !/^sk-(?:proj-|svcacct-)?[a-zA-Z0-9_-]+$/.test(key) ||
+        /^sk-(admin|or|tr)-/.test(key)) throw Error("OpenAI 프로젝트 키를 확인해 주세요.");
+    const revision = keyRevision;
+    await checkKey(connection, model, key);
+    if (request !== connectionRequest || win.isDestroyed() || revision !== keyRevision) return null;
+    // No system keyring on this tablet. Never persist or export the session key.
+    flowerKey = key;
+    return settings();
+  }
   const same = connection === provider() && config.provider;
   const prepare = () =>
     saveConfig(
@@ -1601,6 +1637,7 @@ const trimBar = () => {
   trim(bar, layout.last, scaleFactor, driver.resize);
 };
 function position(size) {
+  if (tablet) return;
   const bounds = bar.getBounds();
   const next = layout.fit(screen, bounds, size);
   if (Object.keys(next).some((key) => next[key] !== bounds[key])) {
@@ -1746,6 +1783,7 @@ function origin() {
 }
 // It opens on the screen in use, unless the person dragged it somewhere.
 async function bringBar() {
+  if (tablet) return;
   try {
     // show() has just noted the window. A click on the icon in the taskbar
     // makes the taskbar the one in front.
@@ -3907,6 +3945,13 @@ ipcMain.on("stop", (event, reason) => {
     return stop("Voice stopped. Check your microphone and try again.");
   stop();
 });
+// A hidden input bar or second setup surface still occupies a kiosk seat.
+// Quit this instance through the normal cleanup path, never control Weston.
+ipcMain.on("tablet-home", (event) => {
+  if (!tablet || !ours(event)) return;
+  if (flowerVoice) return setup?.window?.close();
+  if (fromBar(event) || event.sender === setup?.window?.webContents) app.quit();
+});
 ipcMain.on("quit", (event) => {
   if (event.sender === bar?.webContents) app.quit();
 });
@@ -4623,7 +4668,10 @@ function windowFor(file, options) {
   everywhere(win);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
-  win.loadFile(path.join(__dirname, file + ".html"));
+  win.loadFile(
+    path.join(__dirname, file + ".html"),
+    tablet && file === "bar" ? { query: { tablet: "1" } } : undefined,
+  );
   return win;
 }
 function cleanup() {
@@ -4662,7 +4710,7 @@ else
     startedAtLogin = login.launchedAtLogin();
     if (!waylandOnly) login.repair();
     const systemLanguages = app.getPreferredSystemLanguages();
-    locale = language(systemLanguages[0] || app.getLocale());
+    locale = tablet ? "ko" : language(systemLanguages[0] || app.getLocale());
     expectLanguages(systemLanguages);
     configPath = path.join(app.getPath("userData"), "preferences.json");
     if (driver.gnome) {
@@ -4692,7 +4740,7 @@ else
         console.warn("Could not read preferences. Using defaults.");
       }
     }
-    packagedWhisper();
+    if (!flowerVoice) packagedWhisper();
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
     // Voice works with every model here. Keep the choice of anyone who made one.
     if (whisper) config = { localVoice: true, ...config };
@@ -4713,7 +4761,7 @@ else
         showing: () => pointing,
       });
     if (mac) redraw = new Redraw(overlay, coverScreen);
-    bar = windowFor("bar", compact);
+    bar = windowFor("bar", tablet ? primary().workArea : compact);
     if (windows) trueFocus(bar, () => driver.active());
     toBar = mail(bar.webContents);
     visibility = new Visibility(bar, driver, driver.leaving && barLeaves);
@@ -4731,7 +4779,7 @@ else
     // Dragged to another display, Windows sizes it again.
     if (windows) bar.on("moved", trimBar);
     bar.webContents.on("before-input-event", (_, input) => barTyped(input));
-    bar.setBounds(layout.place(primary().workArea, null));
+    if (!tablet) bar.setBounds(layout.place(primary().workArea, null));
     trimBar();
     driver.steady?.().catch(() => {});
     if (mac)
@@ -4759,6 +4807,8 @@ else
         changed: (state) => setup?.send("onDevice", state),
       });
       setup = new Setup({
+        tablet,
+        toss: tablet && !config.onboarded,
         permissions: permissionState,
         transcribe: (audio, signal, clip) => {
           const language = languageCode(config.language);
@@ -4781,7 +4831,7 @@ else
             },
           ),
         opened: refreshSettings,
-        closed: refreshSettings,
+        closed: () => { refreshSettings(); flowerIdle?.(); },
         focusBar: (last) => {
           if (bar.isDestroyed() || busy || voice || reviewing()) return;
           bar.show();
@@ -4823,7 +4873,7 @@ else
       powerMonitor.on(event, () => goAway(false));
     // A computer that wakes up is usually still locked.
     powerMonitor.on("resume", () => goAway(screenLocked()));
-    if (!waylandOnly) updates.schedule(config.automaticUpdates);
+    if (!flowerVoice && !waylandOnly) updates.schedule(config.automaticUpdates);
     // macOS activates the app on its first launch. That must not reveal a
     // login start; a later Dock click still opens the bar.
     app.on("activate", (_, visible) => {
@@ -4867,6 +4917,15 @@ else
     // A login launch waits in the tray; the shortcut and tray menu still work.
     bar.once("ready-to-show", () => {
       barReady = true;
+      if (flowerVoice) {
+        flowerIdle = require("./toss-voice").start({
+          configured: () => !!flowerKey,
+          key: () => flowerKey,
+          settings: () => setup.open("key"),
+          quit: () => app.quit(),
+        });
+        return;
+      }
       if (startedAtLogin) return;
       if (!waylandOnly && !config.onboarded)
         return setup.open(config.setupStep || "welcome");
