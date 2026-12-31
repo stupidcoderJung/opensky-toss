@@ -430,3 +430,130 @@ test("device gestures respect read-only screens and reserved strips", async () =
     assert.equal(invoked, false);
   }
 });
+
+const submitTask = "submit " + JSON.stringify({ id: "7", text, flow });
+
+test("hold discards a stale model plan and keeps the completed tool receipt", async () => {
+  const pending = Promise.withResolvers();
+  const { options, calls, network } = fixture(reply(tool()), pending.promise, done());
+  const lines = [];
+  const control = requests({ ...options, emit: (line) => lines.push(line) });
+  control(submitTask);
+  await new Promise(setImmediate);
+  assert.equal(network.length, 2);
+  control("hold 6");
+  control("hold 7");
+  control("hold 7");
+  control("resume 6");
+  pending.resolve(reply(tool({ action: "click", x: 400, y: 500, effect: "none" }, "stale")));
+  await new Promise(setImmediate);
+  assert.equal(lines.at(-1), "held 7");
+  assert.equal(calls.length, 3);
+  control("resume 7");
+  control("resume 7");
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map((c) => c.steps[0].action), [
+    "screenshot", "open", "screenshot", "screenshot",
+  ]);
+  assert.match(network[2].body, /shot3/);
+  assert.doesNotMatch(network[2].body, /shot2|stale/);
+  assert.match(JSON.parse(network[2].body).instructions, /Carry on/);
+  assert.ok(JSON.parse(network[2].body).input.some((v) => v.call_id === "one" && v.type === "function_call_output"));
+  assert.deepEqual(lines.filter((l) => /^(held|resumed|request) /.test(l)), [
+    "held 7", "resumed 7", "request 7 verified",
+  ]);
+});
+
+test("a held request can be canceled before its first frame", async () => {
+  for (const command of ["cancel 7", "stop"]) {
+    const { options, calls, network } = fixture();
+    const lines = [];
+    const control = requests({ ...options, emit: (line) => lines.push(line) });
+    control(submitTask);
+    control("hold 7");
+    await new Promise(setImmediate);
+    assert.deepEqual(lines, ["held 7"]);
+    control(command);
+    control("resume 7");
+    await new Promise(setImmediate);
+    assert.deepEqual(lines, ["held 7", "request 7 canceled"]);
+    assert.equal(calls.length + network.length, 0);
+  }
+});
+
+test("a capture already in flight at pause is never sent", async () => {
+  const loading = Promise.withResolvers();
+  const { options, calls, network } = fixture(done());
+  const lines = [];
+  const control = requests({
+    ...options,
+    load: (image) => image.path === "shot1" ? loading.promise : options.load(image),
+    emit: (line) => lines.push(line),
+  });
+  control(submitTask);
+  await new Promise(setImmediate);
+  control("hold 7");
+  loading.resolve("data:image/png;base64,old");
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1);
+  assert.equal(network.length, 0);
+  control("resume 7");
+  await new Promise(setImmediate);
+  assert.equal(network.length, 1);
+  assert.match(network[0].body, /shot2/);
+  assert.doesNotMatch(network[0].body, /base64,old/);
+  assert.equal(lines.at(-1), "request 7 answered");
+});
+
+test("even a brief pause invalidates a pending Hax call or final answer", async () => {
+  for (const late of [reply(device("ohana_load", { skills: ["example"] })), done()]) {
+    const reg = registry();
+    const pending = Promise.withResolvers();
+    const { options, network } = fixture(pending.promise, done());
+    const lines = [];
+    const control = requests({
+      ...options,
+      discover: reg.discover,
+      emit: (line) => lines.push(line),
+    });
+    control(submitTask);
+    await new Promise(setImmediate);
+    control("hold 7");
+    control("resume 7");
+    pending.resolve(late);
+    await new Promise(setImmediate);
+    assert.deepEqual(reg.calls, []);
+    assert.equal(reg.closed(), 1);
+    assert.equal(network.length, 2);
+    assert.match(network[1].body, /shot2/);
+    assert.equal(JSON.parse(network[1].body).input[0].content[0].text, text);
+    assert.equal(lines.filter((l) => l.startsWith("answer ")).length, 1);
+    assert.equal(lines.at(-1), "request 7 answered");
+  }
+});
+
+test("a hold invalidating a read waits for resume before taking a new view", async () => {
+  const { options, calls, network } = fixture(done());
+  const first = Promise.withResolvers();
+  const lines = [];
+  const control = requests({
+    ...options,
+    async run(...args) {
+      const result = await options.run(...args);
+      return calls.length === 1 ? first.promise : result;
+    },
+    emit: (line) => lines.push(line),
+  });
+  control(submitTask);
+  await new Promise(setImmediate);
+  control("hold 7");
+  first.resolve({ ok: false, reason: "stale_screen" });
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1);
+  assert.equal(network.length, 0);
+  control("resume 7");
+  await new Promise(setImmediate);
+  assert.equal(network.length, 1);
+  assert.match(network[0].body, /shot2/);
+  assert.equal(lines.at(-1), "request 7 answered");
+});

@@ -53,6 +53,9 @@ class Tablet extends OpenAI {
   payload(messages) {
     const body = super.payload(messages, false, false);
     body.instructions = instructions(this.skills);
+    if (this.resuming)
+      body.instructions +=
+        "\nCarry on after the user paused. Check the new screen and previous tool results first. Do not repeat completed actions.";
     if (this.skills) body.tools.push(...this.skills.tools);
     const [tool] = body.tools;
     // modelTool constructs a per-client schema when control refs are enabled.
@@ -177,6 +180,24 @@ function stepForDriver(step) {
   return step;
 }
 
+// One gate per request. Even a brief pause invalidates the model's view.
+// The original flow, deadline and tool history survive until cancel or expiry.
+class TaskGate {
+  expired = false;
+  hold() {
+    if (this.waiting) return false;
+    this.expired = true;
+    this.waiting = Promise.withResolvers();
+    return true;
+  }
+  resume() {
+    if (!this.waiting) return false;
+    this.waiting.resolve();
+    this.waiting = null;
+    return true;
+  }
+}
+
 async function submit({
   text,
   flow,
@@ -186,6 +207,7 @@ async function submit({
   send = fetch,
   load = loadImage,
   discover = openSkills,
+  gate = new TaskGate(),
   answer,
   progress,
 }) {
@@ -216,13 +238,21 @@ async function submit({
       status() {},
       error() {},
       cancel() {},
+      observationExpired: () => gate.expired,
       async frame() {
+        while (gate.waiting && !deadline.aborted) await gate.waiting.promise;
         deadline.throwIfAborted();
+        this.resuming = gate.expired;
+        gate.expired = false;
         view = await run(
           { steps: [{ action: "screenshot", effect: "none" }] },
           deadline,
           flow,
         );
+        // A pause can change the strip while the compositor reads it.
+        // Only a read may be discarded here, never retry a sent action.
+        deadline.throwIfAborted();
+        if (gate.expired) return this.frame();
         if (
           !view?.ok ||
           !view.view ||
@@ -232,8 +262,9 @@ async function submit({
         )
           stop("changed");
         const frame = await load(view.image);
-        observedAt = performance.now();
         deadline.throwIfAborted();
+        if (gate.expired) return this.frame();
+        observedAt = performance.now();
         round++;
         progress?.(round, "observe");
         return frame;
@@ -345,6 +376,8 @@ async function submit({
     },
     async (url, init) => {
       deadline.throwIfAborted();
+      // The stream fallback may itself try a second send.
+      if (gate.expired) stop("changed");
       const response = await send(url, init);
       if (!response.ok)
         status =
@@ -354,11 +387,15 @@ async function submit({
       return response;
     },
   );
-  const abort = () => client.close();
+  const abort = () => {
+    gate.resume();
+    client.close();
+  };
   deadline.addEventListener("abort", abort, { once: true });
   try {
     if (!deadline.aborted) client.skills = await discover(flow, deadline);
     if (!deadline.aborted) await client.ask(text);
+    while (gate.waiting && !deadline.aborted) await gate.waiting.promise;
     return signal.aborted ? "canceled" : deadline.aborted ? "timeout" : status;
   } finally {
     deadline.removeEventListener("abort", abort);
@@ -368,12 +405,17 @@ async function submit({
 }
 // Only the existing private parent pipe submits tasks. The desktop socket
 // accepts local driver actions without provider access.
-function requests({ run, key, emit, send, load }) {
+function requests({ run, key, emit, send, load, discover }) {
   let active;
   return (line) => {
     if (line === "stop" || line === "cancel " + active?.id) {
       active?.controller.abort();
       return;
+    }
+    if (active && !active.controller.signal.aborted) {
+      const { id, gate } = active;
+      if (line === "hold " + id && gate.hold()) emit("held " + id);
+      if (line === "resume " + id && gate.resume()) emit("resumed " + id);
     }
     if (!line.startsWith("submit ")) return;
     let data;
@@ -398,7 +440,8 @@ function requests({ run, key, emit, send, load }) {
       return;
     }
     const controller = new AbortController();
-    active = { id, controller };
+    const gate = new TaskGate();
+    active = { id, controller, gate };
     submit({
       text,
       flow,
@@ -406,7 +449,9 @@ function requests({ run, key, emit, send, load }) {
       key,
       send,
       load,
+      discover,
       signal: controller.signal,
+      gate,
       progress: (round, action) =>
         emit("progress " + id + " " + round + " " + action),
       answer: (message) =>

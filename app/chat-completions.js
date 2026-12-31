@@ -246,6 +246,12 @@ class ChatCompletions {
             label,
           );
           if (turn.signal.aborted) return;
+          // Carry on from a new view. Preserve the goal and past receipts,
+          // but never act on a decision made before a user pause.
+          if (this.observationExpired?.()) {
+            messages.at(-1).content.splice(1);
+            continue;
+          }
           if (!message) throw Error("No response from " + label + ".");
           // DeepSeek refuses a request with tools if an earlier answer comes back
           // without the thoughts it sent along, also one that Opensky wrote.
