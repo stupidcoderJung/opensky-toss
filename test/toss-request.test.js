@@ -531,3 +531,29 @@ test("even a brief pause invalidates a pending Hax call or final answer", async 
     assert.equal(lines.at(-1), "request 7 answered");
   }
 });
+
+test("a hold invalidating a read waits for resume before taking a new view", async () => {
+  const { options, calls, network } = fixture(done());
+  const first = Promise.withResolvers();
+  const lines = [];
+  const control = requests({
+    ...options,
+    async run(...args) {
+      const result = await options.run(...args);
+      return calls.length === 1 ? first.promise : result;
+    },
+    emit: (line) => lines.push(line),
+  });
+  control(submitTask);
+  await new Promise(setImmediate);
+  control("hold 7");
+  first.resolve({ ok: false, reason: "stale_screen" });
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1);
+  assert.equal(network.length, 0);
+  control("resume 7");
+  await new Promise(setImmediate);
+  assert.equal(network.length, 1);
+  assert.match(network[0].body, /shot2/);
+  assert.equal(lines.at(-1), "request 7 answered");
+});

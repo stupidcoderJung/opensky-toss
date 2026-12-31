@@ -249,6 +249,10 @@ async function submit({
           deadline,
           flow,
         );
+        // A pause can change the strip while the compositor reads it.
+        // Only a read may be discarded here, never retry a sent action.
+        deadline.throwIfAborted();
+        if (gate.expired) return this.frame();
         if (
           !view?.ok ||
           !view.view ||
