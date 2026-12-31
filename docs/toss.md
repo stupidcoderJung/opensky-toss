@@ -61,7 +61,15 @@ printf '%s\n' '{"steps":[{"action":"observe","effect":"none"}]}' |
 
 - 읽기 동작은 `observe`와 `screenshot`이다. 응답의 `screen`에는 논리 픽셀 단위의 버튼 영역과 글자가 있다. `screenshot`은 추가로 임시 PNG의 로컬 경로를 `image.path`에 돌려준다.
 - 한 요청에 한 동작만 넣고, 변경 시 최상위 `view`에 직전 응답의 값을 넣는다. 예를 들어 `{"view":"<직전 값>","steps":[{"action":"open","app":"calculator","effect":"none"}]}`을 보낸다. `home`은 추가 인자가 없다. `tap`의 `x`, `y`는 각각 0~1000 정수다. `click_control`의 `ref`는 직전 화면 버튼의 일회성 식별자다.
-- 로컬 앱은 home, calendar, stopwatch, calculator, ink, files, system, settings, camera, internet이다. 홈 또는 브라우저에서 `open`에 HTTPS 주소를 주면 새 탭을 연다. 웹 입력은 최신 `screenshot`이 필요하다. 본문을 터치하거나 `scroll`로 스크롤한다. 포커스가 있는 검색·텍스트 필드는 `type`으로 교체한다. `press`는 검색 필드의 enter와 키보드의 escape를 받는다. 앱 전환 결과는 `verified`, 입력 전달은 `delivered`다. 불확실한 동작은 반복하지 않는다.
+- 로컬 앱은 home, calendar, stopwatch, calculator, ink, files, system, settings, camera, internet이다. 홈 또는 브라우저에서 `open`에 HTTPS 주소를 주면 새 탭을 연다. 웹 입력은 최신 `screenshot`이 필요하다. 본문을 탭하거나 `swipe`로 민다. 포커스가 있는 검색·텍스트 필드는 `type`으로 교체한다. `press`는 검색 필드의 enter와 키보드의 escape를 받는다. 앱 전환 결과는 `verified`, 입력 전달은 `delivered`다. 불확실한 동작은 반복하지 않는다.
+
+기존 `scroll`과 `dy` 대신 `swipe`에 손가락의 시작점과 끝점, 이동 시간을 지정한다. 아래 예시는 본문 아래쪽을 보기 위해 손가락을 위로 민다.
+
+```json
+{"view":"<최신 screenshot의 view>","steps":[{"action":"swipe","effect":"none","x1":500,"y1":750,"x2":500,"y2":300,"duration_ms":400}]}
+```
+
+좌표는 화면 전체를 기준으로 왼쪽 위부터 각 축 0~1000의 정수다. 양 끝점은 브라우저 본문 안에 있어야 하며 상태 표시줄과 하단 시스템 영역을 피한다. 두 점의 직선거리는 800×1280 화면에서 32픽셀 이상이고 `duration_ms`는 100~1200 사이의 정수다. 드라이버는 캡처 당시의 변경 번호로 `input.swipe`를 한 번만 보낸다. `delivered`는 입력이 전달됐다는 뜻이다. 실제 이동은 다음 `screenshot`에서 확인한다.
 
 ### 꽃에서 요청하기
 

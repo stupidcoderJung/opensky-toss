@@ -457,6 +457,19 @@ function referenceStep(steps) {
   return step;
 }
 function modelSteps(steps, client, binding) {
+  // A touchscreen driver can opt into one bound gesture. Keep the ordinary
+  // desktop schema and its executor unaware of touch-only fields.
+  if (
+    Array.isArray(steps) &&
+    steps.length === 1 &&
+    steps[0]?.action === "swipe" &&
+    typeof binding === "function" &&
+    client?.validSwipe
+  ) {
+    if (steps[0].effect !== "none" || !client.validSwipe(steps[0]))
+      throw Error("Invalid swipe");
+    return steps;
+  }
   if (!referenceStep(steps)) return validateModel(steps, client?.openTarget);
   if (!supportsReferences(client) || typeof binding !== "function")
     throw Error("Unsupported action");
