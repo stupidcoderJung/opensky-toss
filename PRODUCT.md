@@ -168,7 +168,7 @@ On O-Hana, **Pause** holds the next step of this request. An action or network r
 
 The O-Hana flower starts with the app or browser tab on screen. The keyboard appears on a tap in the field. For a question about the current page, the model is instructed to use that page and avoid a new search or tab. A request can also start on the assistant or camera screen. The assistant's visible conversation can be shared. The shell blacks out the camera preview. On those two screens the model can answer, wait or return home. Neither app is a model launch target.
 
-When the bundle supplies a Hax worker, the same OpenAI turn normally starts with `desktop` and the `ohana_load` skill index. Selecting skills adds their instructions and device functions to subsequent rounds of this request. The model can combine them with desktop input, check receipts and continue the work already on screen. On the camera and assistant screens, device tools stay unavailable until the model returns home. Hax runs the existing device tools on the tablet without another model or account. The next submission gets a fresh index.
+When the bundle supplies a Hax worker, the same OpenAI turn normally starts with `desktop`, `ohana_remember` and the `ohana_load` skill index. Selecting skills adds their instructions and device functions to subsequent rounds of this request. The model can combine them with desktop input, check receipts and continue the work already on screen. On the camera and assistant screens, device tools stay unavailable until the model returns home. Hax runs the existing device tools on the tablet without another model or account. The next submission gets a fresh index.
 
 The O-Hana flower voice worker remembers a verified OpenAI voice connection across app restarts and upgrades that preserve the account home. Replacing it requires another successful check. Restoring the connection leaves listening off until the user enables it.
 
@@ -1437,3 +1437,10 @@ A guide like this is only useful if you can trust it, so it changes together wit
 ## O-Hana development diagnostics
 
 The tablet fork can send submitted requests and transcripts, tool calls, execution results and answers to the local O-Hana history writer in development DEBUG. TRACE adds approved display captures. INFO only reports completion and timing. Recording is off by default. The writer stores events under ~/.local/state/ohana/flower with a seven-day rolling window on writes. This history never feeds a model or changes session memory. Screens and text may contain personal data. Use only for development demonstrations and turn off afterwards.
+
+
+## O-Hana working memory
+
+In the tablet flower, `ohana_remember` is available without a skill load on ordinary screens. The helper in the installed O-Hana CLI holds the first, previous and current accepted screen of the request and the most recent device image in RAM. It does not make new captures. A save can keep a copy, a pixel crop, text or structured data. Only a recall returns reference content to the model, alongside the latest live screen. The reference is not an input target.
+
+The automatic entries expire after a request. Saved entries last for that voice conversation, including the ten-second follow-up window. They are released on reset, cancellation, error or disconnect. A typed request owns a separate helper until completion. The device CLI can inspect and manage active entries through the account's runtime socket. Development diagnostics can retain tool events independently of these lifetimes.

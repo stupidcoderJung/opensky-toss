@@ -857,3 +857,159 @@ test("diagnostic events leave the model payload and next turn alone", async () =
   assert.ok(!JSON.stringify(events).includes("synthetic"));
   assert.ok(!network[1].body.includes("elapsed_ms"));
 });
+
+test("remember is built in and keeps only the recalled reference beside the live screen", async () => {
+  const reg = registry();
+  const { options, network, calls } = onScreen(
+    "internet",
+    reply(tool({ action: "open", text: "home", effect: "none" })),
+    reply(tool({ ...action, text: "ink" }, "ink")),
+    reply(device("ohana_remember", { action: "recall", id: "initial" }, "ref")),
+    reply(device("ohana_remember", { action: "list" }, "list")),
+    done(),
+  );
+  const packets = [];
+  let closed = false;
+  const createMemory = () => ({
+    async send(packet) {
+      packets.push(packet);
+      if (packet.args?.action === "recall")
+        return { ok: true, id: "initial", image_url: packets[0].image_url };
+      return { ok: true };
+    },
+    close() {
+      closed = true;
+    },
+  });
+  assert.equal(
+    await submit({ ...options, discover: reg.discover, createMemory }),
+    "answered",
+  );
+  const bodies = network.map((r) => JSON.parse(r.body));
+  assert.deepEqual(
+    bodies[0].tools.map((t) => t.name),
+    ["desktop", "ohana_remember", "ohana_load"],
+  );
+  assert.match(bodies[0].instructions, /reference/i);
+  assert.deepEqual(
+    packets.filter((p) => p.op === "observe").map((p) => p.app),
+    ["internet", "home", "ink", "ink", "ink"],
+  );
+  assert.equal(calls.filter((c) => c.view).length, 2);
+  assert.equal(reg.calls.length, 0);
+  assert.doesNotMatch(network[2].body, /shot1/);
+  const reference = bodies[3].input.at(-2);
+  assert.equal(reference.call_id, "ref");
+  assert.match(reference.output[0].text, /reference_only/);
+  assert.match(reference.output[1].image_url, /shot1$/);
+  assert.match(bodies[3].input.at(-1).content.at(-1).image_url, /shot4$/);
+  assert.doesNotMatch(network[4].body, /shot1|shot4/);
+  assert.ok(closed);
+});
+
+test("the same helper survives follow-up turns but resets automatic slots and never enters history", async () => {
+  let starts = 0,
+    closed = 0;
+  const session = {},
+    packets = [];
+  const createMemory = () => {
+    starts++;
+    return {
+      send: async (p) => {
+        packets.push(p);
+        return { ok: true };
+      },
+      close: () => closed++,
+    };
+  };
+  for (const args of [
+    { action: "save", source: "current" },
+    { action: "list" },
+  ]) {
+    const { options } = fixture(reply(device("ohana_remember", args)), done());
+    assert.equal(
+      await submit({
+        ...options,
+        session,
+        text: "이것 좀 봐 줘",
+        createMemory,
+      }),
+      "answered",
+    );
+  }
+  assert.equal(starts, 1);
+  assert.equal(closed, 0);
+  assert.equal(session.history.length, 4);
+  assert.doesNotMatch(JSON.stringify(session.history), /image_url|shot1/);
+  assert.equal(packets.filter((p) => p.op === "end_turn").length, 2);
+  const { options } = fixture(reply(device("unknown", {})));
+  await submit({ ...options, session, text: "이것 좀 봐 줘", createMemory });
+  assert.equal(closed, 1);
+  assert.equal(session.memory, undefined);
+});
+
+test("device images become references, recalled images are never re-observed", async () => {
+  const reg = registry();
+  const { options } = fixture(
+    reply(device("ohana_load", { skills: ["example"] })),
+    reply(device("ohana_example_trace", {}, "photo")),
+    reply(
+      device("ohana_remember", { action: "recall", id: "image" }, "recall"),
+    ),
+    done(),
+  );
+  const images = [];
+  const createMemory = () => ({
+    send: async (p) => {
+      if (p.op === "image") images.push(p.image_url);
+      return p.op === "call"
+        ? { ok: true, image_url: images[0] }
+        : { ok: true };
+    },
+    close() {},
+  });
+  await submit({ ...options, createMemory, discover: reg.discover });
+  assert.deepEqual(images, ["data:image/png;base64,pixels"]);
+});
+
+test("restricted captures never reach memory, helper failures leave the desktop available", async () => {
+  for (const app of ["camera", "assistant", "home"]) {
+    let sent = 0;
+    const createMemory = () => ({
+      send: async () => {
+        sent++;
+        throw Error("offline");
+      },
+      close() {},
+    });
+    const { options, network } = onScreen(app, done());
+    assert.equal(await submit({ ...options, createMemory }), "answered");
+    assert.equal(sent, app === "home" ? 1 : 0);
+    if (app !== "home") assert.doesNotMatch(network[0].body, /ohana_remember/);
+  }
+});
+
+test("disconnect during skill discovery cannot recreate a closed voice memory", async () => {
+  const { Listener } = require("../app/toss-voice");
+  const mic = new Listener(
+    () => {},
+    async () => "",
+  );
+  const session = (mic.session = {});
+  let starts = 0;
+  const { options } = fixture(done());
+  await submit({
+    ...options,
+    session,
+    text: "원본을 기억해 주세요",
+    discover: async () => {
+      mic.stop();
+    },
+    createMemory: () => {
+      starts++;
+      return { close() {} };
+    },
+  });
+  assert.equal(starts, 0);
+  assert.equal(session.memory, undefined);
+});

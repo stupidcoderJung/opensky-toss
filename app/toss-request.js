@@ -14,6 +14,7 @@ const {
   swipeFields,
   swipePixels,
 } = require("./toss-web");
+const { openMemory, withMemory, memoryRules } = require("./toss-memory");
 const { openSkills } = require("./toss-skills");
 const { nativeApps } = require("./toss-desktop");
 
@@ -95,7 +96,8 @@ class Tablet extends OpenAI {
     if (dialogue) return super.payload(messages, true, false);
     const body = super.payload(messages, false, false);
     const skills = !this.originOnly && this.skills;
-    body.instructions = instructions(skills);
+    body.instructions = instructions(this.originOnly ? null : this.registry);
+    if (skills && this.memory) body.instructions += memoryRules;
     if (this.resuming)
       body.instructions +=
         "\nCarry on after the user paused. Check the new screen and previous tool results first. Do not repeat completed actions.";
@@ -267,6 +269,7 @@ async function submit({
   send = fetch,
   load = loadImage,
   discover = openSkills,
+  createMemory = openMemory,
   gate = new TaskGate(),
   answer,
   progress,
@@ -278,6 +281,7 @@ async function submit({
   let view,
     previousApp,
     observedAt,
+    pendingObservation,
     status = "provider",
     actions = 0,
     previous,
@@ -321,6 +325,10 @@ async function submit({
         const frame = await load(view.image);
         deadline.throwIfAborted();
         if (gate.expired) return this.frame();
+        pendingObservation =
+          this.memory && !this.originOnly
+            ? { op: "observe", app: previousApp, image_url: frame }
+            : null;
         observedAt = performance.now();
         round++;
         log?.("observe", { round, app: previousApp });
@@ -349,7 +357,7 @@ async function submit({
         deadline.throwIfAborted();
         log?.("device", { round, id, reply });
         if (reply.stopped) stop(reply.stopped);
-        if (fn.name !== "ohana_load") actions++;
+        if (fn.name !== "ohana_load" && fn.name !== "ohana_remember") actions++;
         return reply.output;
       },
       observe() {
@@ -447,13 +455,35 @@ async function submit({
       deadline.throwIfAborted();
       // The stream fallback may itself try a second send.
       if (gate.expired) stop("changed");
+      // Publish once per accepted frame, alongside the network call.
+      // Retries must not move "current" into "previous".
+      const observation = pendingObservation;
+      pendingObservation = null;
       const started = Date.now();
-      const response = await send(url, init);
+      const responsePromise = send(url, init);
+      const stored =
+        observation && client.memory.send(observation).catch(() => null);
+      const response = await responsePromise;
       log?.("http", {
         round,
         status: response.status,
         headers_ms: Date.now() - started,
       });
+      if (stored) {
+        const receipt = await stored;
+        log?.("memory", {
+          op: "observe",
+          round,
+          app: observation.app,
+          ok: receipt?.ok === true,
+        });
+        if (!receipt?.ok) {
+          client.memory.close();
+          if (session?.memory === client.memory) delete session.memory;
+          client.memory = null;
+          client.skills = client.registry;
+        }
+      }
       if (!response.ok)
         status =
           { 401: "auth", 403: "access", 404: "model", 429: "limit" }[
@@ -487,6 +517,7 @@ async function submit({
   }
   const abort = () => {
     gate.resume();
+    client.memory?.close();
     client.close();
   };
   deadline.addEventListener("abort", abort, { once: true });
@@ -500,7 +531,17 @@ async function submit({
     if (local) status = local;
     else if (!deadline.aborted) {
       if (session?.history) client.history = session.history;
-      client.skills = await discover(flow, deadline);
+      client.registry = await discover(flow, deadline);
+      client.skills = client.registry;
+      if (!deadline.aborted && !session?.closed) {
+        try {
+          client.memory = session?.memory ?? createMemory();
+        } catch {
+          log?.("memory", { op: "start", ok: false });
+        }
+      }
+      if (session && client.memory) session.memory = client.memory;
+      client.skills = withMemory(client.registry, client.memory);
       if (!deadline.aborted) await client.ask(text);
     }
     while (gate.waiting && !deadline.aborted) await gate.waiting.promise;
@@ -508,6 +549,24 @@ async function submit({
   } finally {
     deadline.removeEventListener("abort", abort);
     client.skills?.close();
+    const memory = client.memory;
+    if (
+      session &&
+      !session.closed &&
+      memory &&
+      !deadline.aborted &&
+      ["verified", "answered"].includes(status)
+    ) {
+      const end = await memory.send({ op: "end_turn" }).catch(() => null);
+      log?.("memory", { op: "end_turn", ok: end?.ok === true });
+      if (!end?.ok || deadline.aborted) {
+        memory.close();
+        delete session.memory;
+      }
+    } else {
+      memory?.close();
+      if (session && session.memory === memory) delete session.memory;
+    }
     client.close();
   }
 }
