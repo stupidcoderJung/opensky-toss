@@ -664,3 +664,128 @@ test("a hold invalidating a read waits for resume before taking a new view", asy
   assert.match(network[0].body, /shot2/);
   assert.equal(lines.at(-1), "request 7 answered");
 });
+
+test("only complete supported voice shortcuts bypass the model", async () => {
+  const { quickVoice } = require("../app/toss-request");
+  for (const name of [text, "아래로 스크롤해 줘.", "브라우저 열어줘"])
+    assert.equal(quickVoice(name), true);
+  for (const name of [
+    "계산기",
+    "계산기 열어 줘 그리고",
+    "open downloads",
+    "type hello",
+  ])
+    assert.equal(quickVoice(name), false);
+  const { options, network, calls } = onScreen("internet");
+  const turn = { ...options, session: {} };
+  assert.equal(await submit(turn), "verified");
+  assert.deepEqual(
+    calls.map((c) => c.steps[0].app || c.steps[0].action),
+    ["screenshot", "home", "screenshot", "calculator"],
+  );
+  assert.equal(network.length, 0);
+  assert.equal(
+    await submit({ ...turn, text: "계산기 열어 줘 그리고" }),
+    "answered",
+  );
+  assert.equal(network.length, 1);
+  assert.equal(JSON.parse(network[0].body).input.length, 1);
+});
+
+test("local voice scrolling uses a fresh browser viewport and no model", async () => {
+  for (const [words, sign] of [
+    ["아래로 스크롤", 1],
+    ["위로 스크롤", -1],
+  ]) {
+    const { options, calls, network } = onScreen("internet");
+    const run = async (...args) => {
+      const result = await options.run(...args);
+      result.screen.viewport = [0, 160, 800, 620];
+      return result;
+    };
+    assert.equal(
+      await submit({ ...options, run, session: {}, text: words }),
+      "answered",
+    );
+    assert.equal(network.length, 0);
+    assert.equal(calls.length, 2);
+    const [step] = calls[1].steps;
+    assert.equal(step.action, "swipe");
+    assert.equal(step.effect, "none");
+    assert.equal(Math.sign(step.y1 - step.y2), sign);
+    for (const y of [step.y1, step.y2]) assert.ok(y >= 125 && y < 610);
+  }
+});
+
+test("only the same live voice session gets the last four pairs of text", async () => {
+  const { options, network } = fixture();
+  const session = {};
+  for (let n = 0; n < 6; n++) {
+    assert.equal(
+      await submit({ ...options, session, text: "질문 " + n }),
+      "answered",
+    );
+  }
+  const recent = JSON.parse(network[5].body).input;
+  assert.equal(recent.length, 9);
+  assert.equal(recent[0].content, "질문 1");
+  assert.equal(recent[1].content, "완료했습니다.");
+  assert.equal(recent.at(-1).content[0].text, "질문 5");
+  for (const other of [{}, undefined]) {
+    assert.equal(
+      await submit({ ...options, session: other, text: "다른 질문" }),
+      "answered",
+    );
+    assert.equal(JSON.parse(network.at(-1).body).input.length, 1);
+  }
+});
+
+test("reject stale voice submissions and rearm only after reporting completion", async () => {
+  const { options, calls, network } = fixture();
+  const session = {};
+  const lines = [];
+  const control = requests({
+    ...options,
+    voiceSession: (words) => words === text && session,
+    voiceDone(current, status) {
+      assert.equal(current, session);
+      lines.push("rearm " + status);
+    },
+    emit: (line) => lines.push(line),
+  });
+  const voice = (words) =>
+    "submit " + JSON.stringify({ id: "7", text: words, flow, voice: true });
+  control(voice("늦은 요청"));
+  assert.deepEqual(lines, ["request 7 canceled"]);
+  control(voice(text));
+  control("hold 7");
+  await new Promise(setImmediate);
+  assert.ok(calls.every((c) => !c.view));
+  control("cancel 7");
+  await new Promise(setImmediate);
+  assert.deepEqual(lines.slice(-2), ["request 7 canceled", "rearm canceled"]);
+  assert.ok(calls.every((c) => !c.view));
+  control(voice(text));
+  await new Promise(setImmediate);
+  assert.deepEqual(lines.slice(-2), ["request 7 verified", "rearm verified"]);
+  assert.equal(calls.filter((c) => c.view).length, 1);
+  assert.equal(network.length, 0);
+});
+
+test("a stale or uncertain local action never falls through to the model", async () => {
+  for (const stale of [true, false]) {
+    const { options, network, calls } = onScreen("internet");
+    const run = async (...args) => {
+      const result = await options.run(...args);
+      if (stale) result.screen.panel = "open";
+      else if (args[0].view) return { ok: false, id: "uncertain" };
+      return result;
+    };
+    assert.equal(
+      await submit({ ...options, run, session: {} }),
+      stale ? "changed" : "unknown",
+    );
+    assert.equal(calls.filter((c) => c.view).length, stale ? 0 : 1);
+    assert.equal(network.length, 0);
+  }
+});
