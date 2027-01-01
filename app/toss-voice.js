@@ -58,6 +58,7 @@ class Listener {
     this.speech?.reset();
     this.wake.stop();
     this.mode = "stopped";
+    this.session?.memory?.close();
     this.session = this.text = null;
     this.parts = [];
     this.pending = [];

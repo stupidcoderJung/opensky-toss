@@ -224,3 +224,21 @@ test("empty results do not reopen a dismissed voice target", async () => {
     "ready",
   ]);
 });
+
+test("returning to wake mode drops the voice conversation helper", () => {
+  let closed = 0;
+  const mic = new Listener(
+    () => {},
+    async () => "",
+  );
+  mic.session = {
+    memory: {
+      close() {
+        closed++;
+      },
+    },
+  };
+  mic.reset();
+  mic.stop();
+  assert.equal(closed, 1);
+});
