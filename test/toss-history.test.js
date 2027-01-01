@@ -28,6 +28,10 @@ test("only explicit development TRACE keeps screens", async (t) => {
       return { stdin, on() {} };
     });
     trace.write("request", { text: "test", password: "secret" });
+    trace.write("device", {
+      arguments: JSON.stringify({ password: "secret" }),
+      output: [{ image_url: "data:image/png;base64,BBBB" }],
+    });
     trace.write("screen", "data:image/png;base64,AAAA");
     trace.end("answered");
     for (let i = 0; i < 50 && !out; i++)
@@ -39,6 +43,7 @@ test("only explicit development TRACE keeps screens", async (t) => {
     );
     assert.equal(out.includes("AAAA"), config === "development TRACE");
     assert.ok(!out.includes("secret"));
+    assert.ok(!out.includes("BBBB"));
     assert.equal(out.includes("answered"), started);
   }
 });

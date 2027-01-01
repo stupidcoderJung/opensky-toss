@@ -28,13 +28,23 @@ function history(home = userInfo().homedir, launch = spawn) {
           ? value.slice("data:image/png;base64,".length)
           : JSON.stringify(value, (key, v) => {
               if (
-                /^(authorization|cookie|api[_-]?key|password|access_token)$/i.test(
+                /^(image_url|authorization|cookie|api[_-]?key|password|access_token)$/i.test(
                   key,
                 )
               )
                 return "[redacted]";
+              if (typeof v === "string" && /^\s*[{\[]/.test(v)) {
+                try {
+                  return JSON.parse(v);
+                } catch {
+                  /* Plain text. */
+                }
+              }
               return typeof v === "string"
-                ? v.replace(/Bearer\s+[\w.-]+|sk-[\w-]{12,}/gi, "[redacted]")
+                ? v.replace(
+                    /data:image\/[^\s"]+|Bearer\s+[\w.-]+|sk-[\w-]{12,}/gi,
+                    "[redacted]",
+                  )
                 : v;
             });
       const line = JSON.stringify({ kind, data, ms }) + "\n";
