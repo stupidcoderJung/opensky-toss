@@ -988,3 +988,28 @@ test("restricted captures never reach memory, helper failures leave the desktop 
     if (app !== "home") assert.doesNotMatch(network[0].body, /ohana_remember/);
   }
 });
+
+test("disconnect during skill discovery cannot recreate a closed voice memory", async () => {
+  const { Listener } = require("../app/toss-voice");
+  const mic = new Listener(
+    () => {},
+    async () => "",
+  );
+  const session = (mic.session = {});
+  let starts = 0;
+  const { options } = fixture(done());
+  await submit({
+    ...options,
+    session,
+    text: "원본을 기억해 주세요",
+    discover: async () => {
+      mic.stop();
+    },
+    createMemory: () => {
+      starts++;
+      return { close() {} };
+    },
+  });
+  assert.equal(starts, 0);
+  assert.equal(session.memory, undefined);
+});

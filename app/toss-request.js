@@ -533,7 +533,7 @@ async function submit({
       if (session?.history) client.history = session.history;
       client.registry = await discover(flow, deadline);
       client.skills = client.registry;
-      if (!deadline.aborted) {
+      if (!deadline.aborted && !session?.closed) {
         try {
           client.memory = session?.memory ?? createMemory();
         } catch {
@@ -552,6 +552,7 @@ async function submit({
     const memory = client.memory;
     if (
       session &&
+      !session.closed &&
       memory &&
       !deadline.aborted &&
       ["verified", "answered"].includes(status)
