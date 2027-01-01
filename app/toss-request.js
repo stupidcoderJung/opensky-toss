@@ -4,6 +4,8 @@ const { constants, promises: fs } = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { OpenAI } = require("./openai");
+const { complete } = require("./complete");
+const { LocalCommands } = require("./commands");
 const { desktopRules, sharedManner } = require("./realtime");
 const { defaults } = require("./providers");
 const {
@@ -24,6 +26,40 @@ const targets = [
   "internet",
 ];
 const openTarget = (name) => (targets.includes(name) ? name : publicURL(name));
+const shortcuts = new LocalCommands();
+function voiceStep(text) {
+  const step = shortcuts.peek(text, "ko");
+  if (step?.action === "open" && targets.includes(step.text)) return step;
+  if (
+    step?.action === "scroll" &&
+    Number.isSafeInteger(step.dy) &&
+    Math.abs(step.dy) >= 32
+  )
+    return step;
+}
+function quickVoice(text) {
+  return !!voiceStep(text) && complete(text, shortcuts, "ko");
+}
+
+function swipeFor(viewport, dy) {
+  const [left, top, right, bottom] = swipeBounds(viewport) || [];
+  const x = Math.round((left + right) / 2);
+  const y = Math.round((top + bottom) / 2);
+  // Finger and content travel in opposite directions. Stay clear of both edges.
+  const distance = Math.round((Math.abs(dy) * 500) / 1280);
+  const half =
+    Math.min(Math.floor((bottom - top) / 3), distance) * Math.sign(dy);
+  const step = {
+    action: "swipe",
+    effect: "none",
+    duration_ms: 320,
+    x1: x,
+    x2: x,
+    y1: y + half,
+    y2: y - half,
+  };
+  if (half * dy > 0 && swipePixels(step)) return step;
+}
 const viewOnly = new Set(["settings", "files", "system"]);
 const fields = new Map([
   ["open", ["text"]],
@@ -50,10 +86,13 @@ Continue until the original request is satisfied or a concrete obstacle prevents
     "Stop and explain before payment, deletion, running commands, sending, publishing, moving files or granting consent. Use effect none only for permitted desktop actions. Never sign in, submit a form other than search, or change accounts or permissions.",
     skills ? "desktop or an O-Hana device tool" : "desktop",
     "Make one function call per observation. Only desktop uses coordinates normalized to 0–1000 on each axis from the top left. Follow each other tool's own units and bounds.",
-  ) + (skills ? skillRules : "") + sharedManner("swipe");
+  ) +
+  (skills ? skillRules : "") +
+  sharedManner("swipe");
 
 class Tablet extends OpenAI {
-  payload(messages) {
+  payload(messages, dialogue) {
+    if (dialogue) return super.payload(messages, true, false);
     const body = super.payload(messages, false, false);
     const skills = !this.originOnly && this.skills;
     body.instructions = instructions(skills);
@@ -219,6 +258,7 @@ class TaskGate {
 
 async function submit({
   text,
+  session,
   flow,
   run,
   key,
@@ -331,8 +371,9 @@ async function submit({
       },
       bind() {
         const observed = view;
-        return async ([step]) => {
+        return async ([step], local = false) => {
           deadline.throwIfAborted();
+          if (local && gate.expired) stop("changed");
           const app = observed.screen.app;
           const command = stepForDriver(step);
           progress?.(round, step.action);
@@ -345,8 +386,7 @@ async function submit({
           if (step.action === "open" && previous === command.app)
             stop("unknown");
           previous = step.action === "open" ? command.app : null;
-          if (viewOnly.has(app) && step.action !== "open")
-            stop("unsupported");
+          if (viewOnly.has(app) && step.action !== "open") stop("unsupported");
           if (command.action === "tap" && (command.y >= 934 || command.y < 55))
             stop("unsupported");
           if (
@@ -369,7 +409,10 @@ async function submit({
           actions++;
           // WebKit may paint the old document briefly after a tap or a
           // same-document navigation. Never send a second click to settle it.
-          if (app === "internet" || result.screen?.app === "internet")
+          if (
+            !local &&
+            (app === "internet" || result.screen?.app === "internet")
+          )
             await delay(1000, undefined, { signal: deadline });
           lastApp =
             result.status === "verified" && command.action === "open"
@@ -383,6 +426,7 @@ async function submit({
         };
       },
       done(message) {
+        if (session && !deadline.aborted) session.history = this.history;
         status =
           actions === 1 &&
           lastApp !== "internet" &&
@@ -405,14 +449,46 @@ async function submit({
       return response;
     },
   );
+  // The existing binding verifies the view and the driver checks focus and flow.
+  // Consult the model only for requests the tablet cannot handle locally.
+  async function shortcut(step) {
+    await client.frame();
+    const { app, viewport } = view.screen;
+    if (step.action === "scroll") {
+      if (app !== "internet") return;
+      const swipe = swipeFor(viewport, step.dy);
+      if (!swipe) stop("unsupported");
+      await client.bind()([swipe], true);
+      return "answered";
+    }
+    const target = stepForDriver(step).app;
+    if (app === target) return "verified";
+    if (app !== "home" && target !== "home") {
+      await client.bind()([{ action: "open", text: "home" }], true);
+      await client.frame();
+      if (view.screen.app !== "home") stop("changed");
+    }
+    await client.bind()([step], true);
+    return lastApp === target ? "verified" : "unknown";
+  }
   const abort = () => {
     gate.resume();
     client.close();
   };
   deadline.addEventListener("abort", abort, { once: true });
   try {
-    if (!deadline.aborted) client.skills = await discover(flow, deadline);
-    if (!deadline.aborted) await client.ask(text);
+    const step = session && voiceStep(text);
+    const local =
+      step &&
+      (await shortcut(step).catch(() =>
+        status === "provider" ? "unavailable" : status,
+      ));
+    if (local) status = local;
+    else if (!deadline.aborted) {
+      if (session?.history) client.history = session.history;
+      client.skills = await discover(flow, deadline);
+      if (!deadline.aborted) await client.ask(text);
+    }
     while (gate.waiting && !deadline.aborted) await gate.waiting.promise;
     return signal.aborted ? "canceled" : deadline.aborted ? "timeout" : status;
   } finally {
@@ -423,7 +499,7 @@ async function submit({
 }
 // Only the existing private parent pipe submits tasks. The desktop socket
 // accepts local driver actions without provider access.
-function requests({ run, key, emit, send, load, discover }) {
+function requests({ emit, voiceSession, voiceDone, ...services }) {
   let active;
   return (line) => {
     if (line === "stop" || line === "cancel " + active?.id) {
@@ -457,17 +533,17 @@ function requests({ run, key, emit, send, load, discover }) {
       if (active.id !== id) emit("request " + id + " busy");
       return;
     }
+    const session = data.voice === true && voiceSession?.(text);
+    if (data.voice === true && !session)
+      return emit("request " + id + " canceled");
     const controller = new AbortController();
     const gate = new TaskGate();
     active = { id, controller, gate };
     submit({
+      ...services,
       text,
+      session,
       flow,
-      run,
-      key,
-      send,
-      load,
-      discover,
       signal: controller.signal,
       gate,
       progress: (round, action) =>
@@ -479,7 +555,8 @@ function requests({ run, key, emit, send, load, discover }) {
       .then((status) => {
         active = null;
         emit("request " + id + " " + status);
+        if (session) voiceDone?.(session, status);
       });
   };
 }
-module.exports = { submit, requests };
+module.exports = { submit, requests, quickVoice };
