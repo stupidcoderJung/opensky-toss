@@ -47,7 +47,8 @@ function swipeFor(viewport, dy) {
   const y = Math.round((top + bottom) / 2);
   // Finger and content travel in opposite directions. Stay clear of both edges.
   const distance = Math.round((Math.abs(dy) * 500) / 1280);
-  const half = Math.min(Math.floor((bottom - top) / 3), distance) * Math.sign(dy);
+  const half =
+    Math.min(Math.floor((bottom - top) / 3), distance) * Math.sign(dy);
   const step = {
     action: "swipe",
     effect: "none",
@@ -85,7 +86,9 @@ Continue until the original request is satisfied or a concrete obstacle prevents
     "Stop and explain before payment, deletion, running commands, sending, publishing, moving files or granting consent. Use effect none only for permitted desktop actions. Never sign in, submit a form other than search, or change accounts or permissions.",
     skills ? "desktop or an O-Hana device tool" : "desktop",
     "Make one function call per observation. Only desktop uses coordinates normalized to 0–1000 on each axis from the top left. Follow each other tool's own units and bounds.",
-  ) + (skills ? skillRules : "") + sharedManner("swipe");
+  ) +
+  (skills ? skillRules : "") +
+  sharedManner("swipe");
 
 class Tablet extends OpenAI {
   payload(messages, dialogue) {
@@ -383,8 +386,7 @@ async function submit({
           if (step.action === "open" && previous === command.app)
             stop("unknown");
           previous = step.action === "open" ? command.app : null;
-          if (viewOnly.has(app) && step.action !== "open")
-            stop("unsupported");
+          if (viewOnly.has(app) && step.action !== "open") stop("unsupported");
           if (command.action === "tap" && (command.y >= 934 || command.y < 55))
             stop("unsupported");
           if (
