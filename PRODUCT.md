@@ -1433,3 +1433,7 @@ A guide like this is only useful if you can trust it, so it changes together wit
 - **You found something here that isn’t true?** That’s a bug, either in the guide or in the app. [Tell us](https://github.com/saadkamal/opensky/issues/new?template=bug.yml).
 
 `npm run check` makes sure that every screen is in this guide, that every link to a file works and that no two rules share a name. It can’t tell whether a sentence is still right. That’s up to us.
+
+## O-Hana development diagnostics
+
+The tablet fork can send submitted requests and transcripts, tool calls, execution results and answers to the local O-Hana history writer in development DEBUG. TRACE adds approved display captures. INFO only reports completion and timing. Recording is off by default. The writer stores events under ~/.local/state/ohana/flower with a seven-day rolling window on writes. This history never feeds a model or changes session memory. Screens and text may contain personal data. Use only for development demonstrations and turn off afterwards.

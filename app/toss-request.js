@@ -128,6 +128,7 @@ class Tablet extends OpenAI {
 
   async read(...args) {
     const message = await super.read(...args);
+    this.log?.("model", { answer: message.content, calls: message.tool_calls });
     const actions = message.output.filter((item) => item?.type !== "reasoning");
     if (actions.length !== 1) throw Error("Mixed response");
     const [call] = actions;
@@ -269,6 +270,7 @@ async function submit({
   gate = new TaskGate(),
   answer,
   progress,
+  log,
 }) {
   if (!run) return "unavailable";
   if (!key()) return "unconfigured";
@@ -321,6 +323,8 @@ async function submit({
         if (gate.expired) return this.frame();
         observedAt = performance.now();
         round++;
+        log?.("observe", { round, app: previousApp });
+        log?.("screen", frame);
         progress?.(round, "observe");
         return frame;
       },
@@ -343,6 +347,7 @@ async function submit({
           .call(id, fn, view.screen.revision)
           .catch(() => stop("unknown"));
         deadline.throwIfAborted();
+        log?.("device", { round, id, reply });
         if (reply.stopped) stop(reply.stopped);
         if (fn.name !== "ohana_load") actions++;
         return reply.output;
@@ -399,11 +404,13 @@ async function submit({
             )
           )
             stop("unsupported");
+          log?.("execute", { round, local, command });
           const result = await run(
             { view: observed.view, steps: [command] },
             deadline,
             flow,
           );
+          log?.("result", { round, result });
           if (!result.ok) stop(result.id ? "unknown" : "changed");
           deadline.throwIfAborted();
           actions++;
@@ -440,7 +447,13 @@ async function submit({
       deadline.throwIfAborted();
       // The stream fallback may itself try a second send.
       if (gate.expired) stop("changed");
+      const started = Date.now();
       const response = await send(url, init);
+      log?.("http", {
+        round,
+        status: response.status,
+        headers_ms: Date.now() - started,
+      });
       if (!response.ok)
         status =
           { 401: "auth", 403: "access", 404: "model", 429: "limit" }[
@@ -449,6 +462,7 @@ async function submit({
       return response;
     },
   );
+  client.log = log;
   // The existing binding verifies the view and the driver checks focus and flow.
   // Consult the model only for requests the tablet cannot handle locally.
   async function shortcut(step) {
@@ -499,7 +513,7 @@ async function submit({
 }
 // Only the existing private parent pipe submits tasks. The desktop socket
 // accepts local driver actions without provider access.
-function requests({ emit, voiceSession, voiceDone, ...services }) {
+function requests({ emit, voiceSession, voiceDone, history, ...services }) {
   let active;
   return (line) => {
     if (line === "stop" || line === "cancel " + active?.id) {
@@ -539,8 +553,21 @@ function requests({ emit, voiceSession, voiceDone, ...services }) {
     const controller = new AbortController();
     const gate = new TaskGate();
     active = { id, controller, gate };
+    let trace;
+    try {
+      trace = history?.();
+    } catch {
+      /* Diagnostics are optional. */
+    }
+    trace?.write("request", {
+      id,
+      text,
+      voice: data.voice === true,
+      model: defaults.openai,
+    });
     submit({
       ...services,
+      log: trace?.write,
       text,
       session,
       flow,
@@ -553,6 +580,7 @@ function requests({ emit, voiceSession, voiceDone, ...services }) {
     })
       .catch(() => "unavailable")
       .then((status) => {
+        trace?.end(status);
         active = null;
         emit("request " + id + " " + status);
         if (session) voiceDone?.(session, status);

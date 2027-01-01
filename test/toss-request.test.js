@@ -821,3 +821,39 @@ test("a stale or uncertain local action never falls through to the model", async
     assert.equal(network.length, 0);
   }
 });
+
+test("diagnostic events leave the model payload and next turn alone", async () => {
+  const events = [];
+  const { options, network } = fixture(reply(tool()), done());
+  const session = {};
+  assert.equal(
+    await submit({
+      ...options,
+      text: "please perform the test",
+      session,
+      log: (kind, data) => events.push({ kind, data }),
+    }),
+    "verified",
+  );
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    [
+      "observe",
+      "screen",
+      "http",
+      "model",
+      "execute",
+      "result",
+      "observe",
+      "screen",
+      "http",
+      "model",
+    ],
+  );
+  assert.equal(events[3].data.calls[0].function.name, "desktop");
+  assert.equal(events.at(-1).data.answer, "완료했습니다.");
+  assert.equal(session.history.length, 2);
+  assert.ok(!JSON.stringify(session.history).includes("shot"));
+  assert.ok(!JSON.stringify(events).includes("synthetic"));
+  assert.ok(!network[1].body.includes("elapsed_ms"));
+});
