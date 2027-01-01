@@ -231,6 +231,7 @@ function start({ configured, key, settings, quit, desktop }) {
   }
   const request = requests({
     run: desktop,
+    history: require("./toss-history").history,
     key,
     emit: send,
     voiceSession: (text) => listener?.claim(text),
